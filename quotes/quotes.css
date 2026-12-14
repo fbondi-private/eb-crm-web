@@ -1,0 +1,190 @@
+/* CRM Eventboost — Offerte: aggiunte allo stile comune. */
+
+/* stati dell'offerta */
+.stato.bozza{background:var(--line-soft); color:var(--ink-2)}
+.stato.emessa{background:var(--accent-soft); color:var(--accent-ink)}
+.stato.accettata{background:var(--pos-soft); color:var(--pos)}
+.stato.rifiutata{background:var(--neg-soft); color:var(--neg)}
+.stato.scaduta{background:var(--warn-soft); color:var(--warn)}
+.stato.annullata{background:var(--line-soft); color:var(--muted)}
+
+/* etichette piccole accanto ai dati */
+.chip{display:inline-block; padding:1px 8px; border-radius:9px; font-size:11.5px; font-weight:600; margin:4px 4px 0 0;
+  white-space:nowrap}
+.chip.warn{background:var(--warn-soft); color:var(--warn)}
+.chip.neg{background:var(--neg-soft); color:var(--neg)}
+.chip.info{background:var(--line-soft); color:var(--muted)}
+
+/* elenco */
+.cerca-testo{font:inherit; font-size:14px; color:var(--ink); background:var(--surface); border:1px solid var(--line);
+  border-radius:7px; padding:7px 10px; min-width:240px; flex:1 1 240px; max-width:420px}
+td .codice{font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap}
+td .titolo{display:block; font-size:12.5px; color:var(--muted)}
+.conta-righe{color:var(--muted); font-size:12.5px; margin:8px 2px 0}
+
+/* nuova offerta */
+.passo{display:flex; align-items:baseline; gap:10px; margin:0 0 10px}
+.passo .numero{display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:50%;
+  background:var(--accent-soft); color:var(--accent-ink); font-weight:650; font-size:13px; flex:none}
+.ricerca{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+.ricerca input{flex:1 1 280px; font:inherit; font-size:14px; color:var(--ink); background:var(--surface);
+  border:1px solid var(--line); border-radius:7px; padding:8px 10px}
+.risultati{margin-top:12px}
+.risultati tr.scelto td{background:var(--accent-soft)}
+
+/* dati in sola lettura: etichetta e valore */
+.dati{display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px 18px; margin:0}
+.dati div{min-width:0}
+.dati dt{font-size:12px; color:var(--muted); margin:0}
+.dati dd{margin:2px 0 0; font-size:14px; overflow-wrap:anywhere}
+.dati dd .sotto{font-size:12.5px}
+.gia-fatte{background:var(--warn-soft); color:var(--warn); border-radius:10px; padding:10px 12px; font-size:13.5px; margin:0 0 14px}
+.gia-fatte a{color:inherit; font-weight:600}
+.nota-campo{font-size:12px; color:var(--faint)}
+.sottotitolo{font-size:13px; font-weight:600; color:var(--ink-2); margin:18px 0 8px; text-transform:uppercase;
+  letter-spacing:.05em}
+.sottotitolo:first-child{margin-top:0}
+
+/* scheda dell'offerta */
+.intestazione-offerta{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.intestazione-offerta h1{font-variant-numeric:tabular-nums}
+.da-fare{border:1px dashed var(--line); border-radius:10px; padding:12px 14px; color:var(--muted); font-size:13.5px}
+.totali{margin-left:auto; max-width:320px}
+.totali td{padding:4px 0; border:0}
+.totali tr.totale td{font-weight:650; border-top:1px solid var(--line); padding-top:8px}
+
+/* finestra di conferma */
+.velo.centro{align-items:center; justify-content:center; padding:16px}
+.dialogo{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow);
+  width:min(440px, 100%); padding:18px 20px}
+.dialogo h2{margin:0 0 8px}
+.dialogo p{margin:0 0 14px; color:var(--ink-2); font-size:13.5px}
+.dialogo .azioni-modulo{justify-content:flex-end; margin-top:4px}
+
+/* campi: etichette allineate in alto anche quando un campo ha una nota sotto */
+.modulo{align-items:start}
+
+/* ---------------------------------------------------------------- voci di costo della bozza */
+table.righe{min-width:860px}
+.righe td{padding:8px 6px}
+.righe td.articolo{min-width:260px}
+.righe input[type=text]{font:inherit; font-size:13.5px; color:var(--ink); background:var(--surface);
+  border:1px solid var(--line); border-radius:6px; padding:5px 7px}
+.righe input.num{text-align:right; font-variant-numeric:tabular-nums}
+.righe input.corto{width:74px}
+.righe input.medio{width:110px}
+.righe input.nome-riga{width:100%; font-weight:600}
+.righe input.nota-riga{width:100%; margin-top:6px; font-size:12.5px; color:var(--ink-2)}
+.righe input.errato, .sconto-totale input.errato{border-color:var(--neg); background:var(--neg-soft)}
+.righe td.azioni .btn{margin-left:2px}
+.righe .sotto .chip{margin:2px 0 0 6px}
+.nome-articolo{font-weight:600}
+.centro, td.centro, th.centro{text-align:center}
+td.netto{white-space:nowrap; font-weight:600}
+td.netto.manca{color:var(--neg); font-weight:500}
+td.fuori, td.netto.fuori{color:var(--muted); font-weight:500}
+
+.listino-ris{margin:4px 0 6px}
+.listino-lista{list-style:none; margin:0; padding:0; max-height:360px; overflow-y:auto; border:1px solid var(--line-soft);
+  border-radius:8px}
+.listino-lista li{display:grid; grid-template-columns:auto 1fr auto; gap:10px; align-items:center; padding:7px 10px;
+  border-bottom:1px solid var(--line-soft)}
+.listino-lista li:last-child{border-bottom:0}
+.listino-lista .voce{min-width:0}
+.listino-lista .prezzo{font-size:13px; color:var(--ink-2); white-space:nowrap; font-variant-numeric:tabular-nums}
+
+.piede-righe{display:flex; gap:24px; justify-content:space-between; align-items:flex-start; flex-wrap:wrap}
+.sconto-totale{max-width:230px}
+.sconto-totale input{text-align:right}
+.totali-box{margin-left:auto; min-width:300px}
+.totali-box .totali{margin-left:0; max-width:none; width:100%}
+.totali tr.sconto td{color:var(--pos)}
+.segnali{text-align:right}
+
+/* barra di salvataggio, sempre visibile in fondo */
+.barra-salva{position:sticky; bottom:0; z-index:5; display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow);
+  padding:10px 14px; margin-top:14px}
+.barra-salva .msg{margin:0; flex:1 1 220px}
+.non-salvate{color:var(--warn); font-size:13px; font-weight:600}
+
+/* testi del progetto in sola lettura */
+.testo-lungo{white-space:pre-line; margin:0 0 8px; font-size:14px}
+ul.punti{margin:0 0 8px; padding-left:20px; font-size:14px}
+
+/* ---------------------------------------------------------------- anteprima del documento */
+body.fermo{overflow:hidden}
+.velo.anteprima-velo{justify-content:center; align-items:flex-start; overflow-y:auto; padding:20px 12px}
+.anteprima-pannello{width:min(880px, 100%)}
+.anteprima-testa{display:flex; justify-content:space-between; align-items:flex-start; gap:12px; background:var(--surface);
+  border:1px solid var(--line); border-radius:var(--r); padding:12px 16px; margin:0 0 12px}
+.anteprima-testa h2{margin:0}
+
+/* il documento è sempre su carta bianca, anche con il tema scuro */
+.doc{position:relative; background:#fff; color:#1B1F2A; color-scheme:light; border-radius:4px;
+  box-shadow:0 2px 16px rgba(0,0,0,.18); padding:40px 48px; font-size:13px; line-height:1.45}
+.doc table{font-size:12.5px}
+.doc th, .doc td{color:#1B1F2A; background:none; border-bottom:1px solid #E7ECF1; padding:7px 6px; text-transform:none;
+  letter-spacing:0}
+.doc .r{text-align:right} .doc .c{text-align:center}
+.doc-filigrana{position:absolute; top:12px; right:16px; color:#FF5C02; border:1px solid #FF5C02; border-radius:4px;
+  font-size:10.5px; font-weight:700; letter-spacing:.12em; padding:2px 8px}
+.doc-testa{display:flex; justify-content:space-between; align-items:center; gap:16px; border-bottom:2px solid #0E1433;
+  padding:14px 0 12px}
+.doc-testa img{height:40px; width:auto}
+.doc-id{text-align:right}
+.doc-kick{font-size:10px; text-transform:uppercase; letter-spacing:.1em; color:#5E6674; font-weight:600}
+.doc .spazio{margin-top:10px}
+.doc-n{font-weight:600; color:#0E1433}
+.doc-copertina h1{font-size:26px; line-height:1.2; color:#0E1433; margin:26px 0 16px}
+.doc-griglia{display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:16px}
+.doc-forte{font-weight:600}
+.doc-banda{background:#0E1433; color:#fff; border-radius:6px; padding:16px 20px; margin:22px 0 4px; display:flex;
+  justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px}
+.doc-banda .doc-kick, .doc-banda .doc-piccolo{color:#C9CEDA}
+.doc-grande{font-size:26px; font-weight:700}
+.doc-destra{text-align:right; color:#C9CEDA; font-size:12px; line-height:1.8}
+.doc-destra b{color:#fff; font-weight:600}
+.doc-piccolo{font-size:11px; color:#5E6674}
+.doc-sez h2{font-size:17px; color:#0E1433; border-bottom:1px solid #E7ECF1; padding-bottom:6px; margin:30px 0 12px}
+.doc-num{color:#FF5C02; font-size:12px; font-weight:700; margin-right:10px}
+.doc h3{font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:#5E6674; margin:16px 0 6px}
+.doc-testo{white-space:pre-line; margin:0 0 10px}
+.doc-punti{margin:0 0 10px; padding-left:18px}
+.doc-punti li{margin:3px 0}
+.doc-voci th{font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:#5E6674; border-bottom:1px solid #0E1433}
+.doc-voci td{vertical-align:top}
+.doc-nome{font-weight:600}
+.doc-desc{font-size:11px; color:#5E6674}
+.doc-desc h5{font-size:10px; letter-spacing:.05em; color:#3A4050; margin:6px 0 2px}
+.doc-desc p{margin:2px 0}
+.doc-desc ul{margin:2px 0; padding-left:16px}
+.doc-nota{font-size:11px; color:#3A4050; font-style:italic; margin-top:4px}
+.doc-un{font-size:10px; color:#8A92A0}
+.doc-omaggio{color:#1C9770; font-weight:700; font-size:10px; text-transform:uppercase; letter-spacing:.06em}
+.doc-sconto{color:#1C9770; font-weight:700}
+.doc-tot{width:auto; min-width:320px; margin:12px 0 4px auto}
+.doc-tot td{border:0; padding:4px 0 4px 16px}
+.doc-tot tr.s td{color:#1C9770}
+.doc-tot tr.g td{font-weight:700; font-size:15px; color:#0E1433; border-top:2px solid #0E1433; padding-top:8px}
+.doc-opz td{vertical-align:top}
+.doc-riquadro{background:#F3F5F8; border-radius:6px; padding:12px 14px; margin-top:14px}
+.doc-avviso{background:#FBF1DE; color:#94600A; border-radius:6px; padding:8px 12px; font-size:12px; margin:12px 0 0}
+.doc-avviso.info{background:#F3F5F8; color:#5E6674}
+.doc-firme{display:grid; grid-template-columns:1fr 1fr; gap:28px; margin-top:16px}
+.doc-firma.largo{grid-column:1 / -1}
+.doc-linea{border-bottom:1px solid #8A92A0; height:30px}
+.doc-ll{font-size:10px; color:#8A92A0}
+.doc-piede{margin-top:34px; border-top:1px solid #E7ECF1; padding-top:8px; font-size:10px; color:#8A92A0; text-align:center}
+.doc-manca{color:#B8322A; background:#FBECEA; font-weight:600; border-radius:3px; padding:0 4px}
+@media (max-width:640px){
+  .doc{padding:22px 16px}
+  .doc-firme{grid-template-columns:1fr}
+  .doc-voci{font-size:11px}
+  .doc-voci th, .doc-voci td{padding:6px 3px}
+  .doc-voci th{letter-spacing:0; font-size:9px}
+  .doc-tot{min-width:0; width:100%}
+}
+
+/* gli avvisi lunghi vanno a capo invece di allargare la pagina sul telefono */
+.aiuto .chip, .segnali .chip{white-space:normal; max-width:100%; border-radius:8px}

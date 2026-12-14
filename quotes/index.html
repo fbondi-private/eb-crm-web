@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin">
+<meta name="robots" content="noindex, nofollow">
+<!-- script solo da qui e dal controllo anti-robot; dati solo verso il database -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' https://challenges.cloudflare.com; connect-src 'self' https://hnndwoigwaigqnlrwstv.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; base-uri 'none'; form-action 'self'">
+<title>Offerte · Eventboost</title>
+<link rel="icon" type="image/png" sizes="32x32" href="../comune/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="../comune/favicon-16.png">
+<link rel="stylesheet" href="../comune/stile.css">
+<link rel="stylesheet" href="quotes.css">
+</head>
+<body class="bloccato">
+
+<!-- Accesso: la pagina non contiene dati. Tutto arriva dal database dopo
+     l'accesso, e solo ciò che quella persona può vedere. -->
+<div id="accesso">
+  <div class="acc-box">
+    <img class="acc-logo" src="../comune/logo-eb-sl.png" width="104" height="64" alt="">
+    <h1 data-t="titolo">Offerte</h1>
+    <p class="acc-sub" data-t="sub">CRM Eventboost · accesso riservato</p>
+    <form id="accForm" autocomplete="on">
+      <label for="accEmail" data-t="email">Email</label>
+      <input id="accEmail" type="email" autocomplete="username" required>
+      <label for="accPw" data-t="password">Password</label>
+      <input id="accPw" type="password" autocomplete="current-password" required>
+      <div id="accTurnstile" class="acc-ts"></div>
+      <button class="btn primary" id="accEntra" type="submit" data-t="entra">Accedi</button>
+    </form>
+    <form id="accNuova" hidden>
+      <p class="acc-sub" data-t="nuova_h">Scegli la tua password</p>
+      <label for="accPw1" data-t="nuova">Nuova password (almeno 10 caratteri)</label>
+      <input id="accPw1" type="password" autocomplete="new-password" minlength="10" required>
+      <label for="accPw2" data-t="ripeti">Ripeti la password</label>
+      <input id="accPw2" type="password" autocomplete="new-password" minlength="10" required>
+      <button class="btn primary" type="submit" data-t="salva">Salva e continua</button>
+    </form>
+    <form id="accAttiva" hidden>
+      <p class="acc-sub" data-t="mfa_attiva_h">Verifica in due passaggi</p>
+      <p class="acc-testo" data-t="mfa_attiva_1"></p>
+      <p class="acc-testo" data-t="mfa_attiva_2"></p>
+      <img id="accQr" class="acc-qr" width="184" height="184" alt="">
+      <details class="acc-chiave">
+        <summary data-t="mfa_chiave"></summary>
+        <code id="accSegreto"></code>
+      </details>
+      <label for="accOtp1" data-t="mfa_codice_l">Codice</label>
+      <input id="accOtp1" class="acc-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+      <button class="btn primary" type="submit" data-t="mfa_attiva_btn">Attiva</button>
+    </form>
+    <form id="accCodice" hidden>
+      <p class="acc-sub" data-t="mfa_codice_h"></p>
+      <label for="accOtp2" data-t="mfa_codice_l">Codice</label>
+      <input id="accOtp2" class="acc-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+      <button class="btn primary" type="submit" data-t="mfa_verifica">Verifica</button>
+      <p class="acc-testo acc-piccolo" data-t="mfa_perso"></p>
+    </form>
+    <button class="acc-link" id="accDimenticata" type="button" data-t="dimenticata">Password dimenticata?</button>
+    <button class="acc-link" id="accEsci" type="button" hidden data-t="esci">Esci</button>
+    <p class="acc-msg" id="accMsg" role="status" aria-live="polite"></p>
+    <p class="acc-foot" data-t="foot">Accesso personale e registrato. I dati sono riservati.</p>
+  </div>
+</div>
+
+<!-- L'applicazione: la riempie app.js dopo l'accesso -->
+<header class="testata" id="testata" hidden>
+  <div class="testata-in">
+    <div class="marchio">
+      <img src="../comune/logo-eb-sl.png" width="52" height="32" alt="">
+      <span id="appTitolo">Offerte</span>
+    </div>
+    <div class="utente">
+      <span class="chi" id="chiSono"></span>
+      <button class="btn piccolo" id="lingua" type="button">EN</button>
+      <button class="btn piccolo" id="esci" type="button">Esci</button>
+    </div>
+  </div>
+</header>
+<main id="app" hidden></main>
+<div class="avviso" id="avviso" role="status" aria-live="polite" hidden></div>
+
+<script src="../comune/vendor/supabase-2.117.1.js"></script>
+<script src="../comune/config.js"></script>
+<script src="../comune/testi-accesso.js"></script>
+<script src="testi.js"></script>
+<script src="conti.js"></script>
+<script src="../comune/accesso.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
