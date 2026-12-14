@@ -190,3 +190,21 @@ body.fermo{overflow:hidden}
 
 /* gli avvisi lunghi vanno a capo invece di allargare la pagina sul telefono */
 .aiuto .chip, .segnali .chip{white-space:normal; max-width:100%; border-radius:8px}
+
+/* fase B: emissione, approvazione, esito, documenti */
+.per-emettere{flex-basis:100%; font-size:12.5px; color:var(--muted)}
+.appr-riga{border-left:3px solid var(--line); padding:6px 0 6px 12px; margin:0 0 12px}
+.appr-riga p{margin:0; font-size:13.5px; color:var(--ink-2)}
+.appr-riga.ok{border-color:var(--pos)}
+.appr-riga.warn{border-color:var(--warn)}
+.appr-riga.neg{border-color:var(--neg)}
+.appr-riga .appr-nota{margin-top:4px; color:var(--muted); font-style:italic; white-space:pre-wrap}
+table.documenti td{vertical-align:top}
+table.documenti td .btn.link{padding:0}
+.dialogo.attesa{display:flex; flex-direction:column; align-items:center; text-align:center; min-width:280px}
+.dialogo.attesa .attesa-testo{font-size:15px; color:var(--ink); margin:12px 0 4px}
+.dialogo.attesa .aiuto{margin:0; font-size:12.5px; color:var(--faint)}
+.rotella{width:28px; height:28px; border-radius:50%; border:3px solid var(--line); border-top-color:var(--ink-2);
+  animation:gira .9s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.rotella{animation-duration:3s}}

@@ -1,4 +1,5 @@
-// CRM Eventboost — Offerte, fase A: elenco, «Nuova offerta» dal deal di Pipedrive, scheda della bozza.
+// CRM Eventboost — Offerte: elenco, «Nuova offerta» dal deal di Pipedrive, scheda della bozza (fase A);
+// emissione con PDF e Word, approvazione, revisioni, esito e documenti (fase B).
 // Tutti i dati passano dalle funzioni crm.* del database e dalla funzione crm-pipedrive sul server:
 // la pagina non vede tabelle né il token di Pipedrive. I testi sono in testi.js.
 // Nessun dato entra nella pagina come HTML: tutto si scrive con textContent.
@@ -72,11 +73,11 @@
   }
 
   // finestra di conferma: risolve true o false
-  function conferma(titolo, testo, si) {
+  function conferma(titolo, testo, si, classe) {
     return new Promise(risolvi => {
       const chiudi = esito => { document.removeEventListener('keydown', tasto); velo.remove(); risolvi(esito); };
       const tasto = e => { if (e.key === 'Escape') chiudi(false); };
-      const bSi = el('button', { class: 'btn neg', type: 'button', text: si, onclick: () => chiudi(true) });
+      const bSi = el('button', { class: 'btn ' + (classe || 'neg'), type: 'button', text: si, onclick: () => chiudi(true) });
       const velo = el('div', { class: 'velo centro', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dlgTitolo' },
         el('div', { class: 'dialogo' },
           el('h2', { id: 'dlgTitolo', text: titolo }),
@@ -233,9 +234,10 @@
   }
 
   // Società, lingua e valuta collegate fra loro, più l'avviso se mancano le T&C della lingua.
-  function sceltaSocieta(iniziale, paese, valutaDeal) {
+  function sceltaSocieta(iniziale, paese, valutaDeal, societaFissa) {
     const st = Object.assign({}, iniziale);
     const selSoc = el('select', { required: true });
+    selSoc.disabled = !!societaFissa;   // con il numero già dato la società non cambia più
     const selLin = el('select');
     const selVal = el('select');
     const avvisoTc = el('div', { class: 'aiuto' });
@@ -268,7 +270,7 @@
     opzioniSocieta();
     aggiorna();
     return {
-      nodi: [campo(T.societa, selSoc, st.societa_id ? null : T.societa_da_scegliere),
+      nodi: [campo(T.societa, selSoc, societaFissa ? T.societa_fissa : st.societa_id ? null : T.societa_da_scegliere),
              campo(T.lingua, selLin), campo(T.valuta, selVal, null), el('div', { class: 'largo' }, avvisoTc)],
       valori: () => ({ societa_id: st.societa_id, lingua: st.lingua, valuta: st.valuta }),
       suCambio: f => ascolti.push(f),
@@ -328,6 +330,7 @@
     const box = el('div', { class: 'card' }, el('p', { class: 'carica', text: T.carico }));
     const selStato = el('select', { class: 'filtro', 'aria-label': T.filtro_stato },
       el('option', { value: '', text: T.tutti_gli_stati }),
+      el('option', { value: 'da_approvare', text: T.da_approvare }),
       ['bozza', 'emessa', 'accettata', 'rifiutata', 'scaduta', 'annullata'].map(s => el('option', { value: s, text: T['stato_' + s] })));
     selStato.value = filtri.stato;
     const selSoc = (io.societa || []).length > 1 ? el('select', { class: 'filtro', 'aria-label': T.filtro_societa },
@@ -363,7 +366,8 @@
   async function carica(box, mio) {
     const qui = ++ultimaRicerca;
     const f = {};
-    if (filtri.stato) f.stato = filtri.stato;
+    if (filtri.stato === 'da_approvare') f.da_approvare = true;
+    else if (filtri.stato) f.stato = filtri.stato;
     if (filtri.societa_id) f.societa_id = filtri.societa_id;
     if (filtri.testo) f.testo = filtri.testo.slice(0, 100);
     let righe;
@@ -393,7 +397,9 @@
           o.senza_prezzo > 0 ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.senza_prezzo(o.senza_prezzo) })) : null),
         el('td', { class: 'num' }, pct(o.sconto_pct),
           o.segnala ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.sconto_alto })) : null),
-        el('td', null, etichettaStato(o.stato)),
+        el('td', null, etichettaStato(o.stato),
+          o.da_approvare ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.da_approvare })) : null,
+          o.oltre_validita ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.oltre_validita })) : null),
         el('td', { class: 'num', text: data(o.aggiornata_il) }));
     }));
     metti(box,
@@ -644,10 +650,20 @@
     const bozza = o.stato === 'bozza';
     const titoloPagina = o.codice ? o.codice + (o.revisione > 1 ? ' rev. ' + o.revisione : '') : T.bozza;
     const b = bozza ? schedaBozza(o, mio) : null;
-    const strumenti = [
-      el('button', { class: 'btn', type: 'button', text: T.torna_elenco, onclick: () => vai('#/') }),
-      el('button', { class: 'btn', type: 'button', text: T.anteprima, onclick: () => apriAnteprima(b ? b.corrente() : daSalvata(o)) }),
-    ];
+    const ultima = ultimaRevisione(o);
+    const strumenti = [el('button', { class: 'btn', type: 'button', text: T.torna_elenco, onclick: () => vai('#/') })];
+    // offerta emessa: il PDF vero; bozza: l'anteprima con i dati della pagina
+    if (!bozza && ultima && ultima.pdf) {
+      strumenti.push(el('button', { class: 'btn', type: 'button', text: T.scarica_pdf, onclick: () => scaricaFile(ultima.file_pdf) }));
+    } else {
+      strumenti.push(el('button', { class: 'btn', type: 'button', text: T.anteprima, onclick: () => apriAnteprima(b ? b.corrente() : daSalvata(o)) }));
+    }
+    if (bozza && o.revisione > 0) {
+      strumenti.push(el('button', { class: 'btn neg', type: 'button', text: T.annulla_revisione, onclick: ev => ripristina(o, mio, ev.target) }));
+    }
+    if (['emessa', 'rifiutata', 'scaduta'].includes(o.stato)) {
+      strumenti.push(el('button', { class: 'btn primary', type: 'button', text: T.nuova_revisione, onclick: ev => rivedi(o, mio, ev.target) }));
+    }
     if (bozza && o.revisione === 0) {
       strumenti.push(el('button', { class: 'btn neg', type: 'button', text: T.elimina_bozza, onclick: async ev => {
         if (!await conferma(T.elimina_titolo, T.elimina_testo, T.elimina_bozza)) return;
@@ -667,10 +683,15 @@
             o.prova ? el('span', { class: 'chip info', text: T.prova }) : null),
           el('p', { class: 'spiega', text: [o.titolo, (o.cliente || {}).nome].filter(Boolean).join(' · ') })),
         el('div', { class: 'strumenti' }, strumenti)),
+      bozza && o.revisione > 0 ? el('p', { class: 'gia-fatte', text: T.revisione_aperta(o.revisione + 1) }) : null,
+      bozza ? null : schedaEsito(o, mio),
+      bozza || !ultima ? null : schedaDocumenti(o, mio),
       bozza ? b.dati.nodo : schedaLettura(o),
       schedaDeal(o, o.deal || {}),
       bozza ? b.progetto.nodo : schedaProgettoLettura(o),
       bozza ? b.righe.nodo : schedaRighe(o),
+      bozza ? b.approvazione : null,
+      bozza && ultima ? schedaDocumenti(o, mio) : null,
       el('p', { class: 'conta-righe', text: T.storia(dataOra(o.creata_il), nomeCognome(o.creata_da) || '—', dataOra(o.aggiornata_il)) }),
       bozza ? b.barra : null);
   }
@@ -777,20 +798,32 @@
     const msg = el('p', { class: 'msg', role: 'status' });
     const stato = el('span', { class: 'non-salvate' });
     const bSalva = el('button', { class: 'btn primary', type: 'button', text: T.salva_modifiche });
+    const bEmetti = el('button', { class: 'btn primary', type: 'button', text: T.emetti });
+    const perEmettere = el('span', { class: 'aiuto per-emettere' });
+    const manca = mancanze(o);
     const cambiati = () => Object.assign({}, dati.cambiati(), progetto.cambiati(), righe.cambiati());
+    const nonSalvate = () => Object.keys(cambiati()).length > 0;
     let conflitto = false;
     function segna() {
       const n = Object.keys(cambiati()).length;
       bSalva.disabled = !n || conflitto;
       stato.textContent = n ? T.non_salvate : '';
+      // si emette quello che è salvato: con modifiche in sospeso, o con qualcosa che manca, il pulsante è spento
+      bEmetti.disabled = n > 0 || conflitto || manca.length > 0;
+      perEmettere.textContent = n ? T.emetti_prima_salva : manca.length ? T.per_emettere + manca.join('; ') + '.' : '';
       if (!conflitto) { msg.textContent = ''; msg.className = 'msg'; }
     }
     dati.suModifica(segna);
     progetto.suModifica(segna);
     righe.suModifica(segna);
     dati.suCambioSocieta(() => righe.ridisegna());   // nomi, valute e prezzi delle voci seguono lingua e valuta
-    inSospeso = () => Object.keys(cambiati()).length > 0;
-    bSalva.disabled = true;
+    inSospeso = nonSalvate;
+    segna();
+    bEmetti.addEventListener('click', async () => {
+      if (nonSalvate() || manca.length) return;
+      if (!await conferma(T.emetti_titolo, T.emetti_testo(o.revisione + 1, o.prova), T.emetti, 'primary')) return;
+      emetti(o, mio);
+    });
 
     bSalva.addEventListener('click', async () => {
       const d = cambiati();
@@ -823,22 +856,24 @@
           conflitto = true;
           msg.append(' ', el('button', { class: 'btn link', type: 'button', text: T.ricarica, onclick: () => { inSospeso = () => false; vistaOfferta(o.id); } }));
         } else bSalva.disabled = false;
+        bEmetti.disabled = true;
       }
     });
 
     const corrente = () => Object.assign({}, o, dati.valori(),
       { testi: progetto.valori(), righe: righe.perAnteprima(), sconto_finale: righe.scontoFinale() });
     const barra = el('div', { class: 'barra-salva' },
-      bSalva,
+      bSalva, bEmetti,
       el('button', { class: 'btn', type: 'button', text: T.anteprima, onclick: () => apriAnteprima(corrente()) }),
-      stato, msg);
-    return { dati, progetto, righe, barra, corrente };
+      stato, msg, perEmettere);
+    const approvazione = (o.approvazione || {}).serve ? schedaApprovazione(o, mio, nonSalvate) : null;
+    return { dati, progetto, righe, barra, corrente, approvazione };
   }
 
   // Dati della bozza: società, lingua, valuta, cliente, destinatario, titolo e validità.
   function editorDati(o, mio) {
     const scelta = sceltaSocieta({ societa_id: o.societa_id, lingua: o.lingua, valuta: o.valuta },
-      (o.cliente || {}).paese, o.valuta);
+      (o.cliente || {}).paese, o.valuta, !!o.codice);
     const cli = campiCliente(o.cliente, o.cliente_finale);
     const titolo = el('input', { type: 'text', maxlength: 200, value: o.titolo || '' });
     const validita = el('input', { type: 'number', min: 1, max: 365, step: 1, value: String(o.validita_giorni) });
@@ -1198,9 +1233,334 @@
     };
   }
 
+  // ------------------------------------------------------------------ fase B: emissione e documenti
+  // L'emissione la fa il database (numero, revisione, copia completa e immutabile); subito dopo la pagina
+  // crea PDF e Word da quella copia (documenti.js) e li salva nel contenitore privato «offerte». I nomi dei
+  // file li decide il database: le regole del contenitore accettano solo quelli, una volta sola.
+
+  const BUCKET = 'offerte';
+  const TIPO_PDF = 'application/pdf';
+  const TIPO_WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const TIPI = { pdf: TIPO_PDF, jpg: 'image/jpeg', png: 'image/png' };
+  const MAX_FILE = 15 * 1024 * 1024;
+  // la data di oggi in Italia (AAAA-MM-GG), come la usa il database
+  const oggiRoma = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const ultimaRevisione = o => (o.revisioni || []).reduce((a, v) => (!a || v.revisione > a.revisione ? v : a), null);
+  const nomeFile = p => String(p || '').split('/').pop();
+  const senzaPunto = t => String(t).replace(/\.$/, '');
+  function estensione(f) {
+    const t = (f.type || '').toLowerCase(), n = (f.name || '').toLowerCase();
+    if (t === 'application/pdf' || (!t && /\.pdf$/.test(n))) return 'pdf';
+    if (t === 'image/jpeg' || (!t && /\.jpe?g$/.test(n))) return 'jpg';
+    if (t === 'image/png' || (!t && /\.png$/.test(n))) return 'png';
+    return null;
+  }
+  const controllaFile = f => (f.size > MAX_FILE ? T.err_file_grande : !estensione(f) ? T.err_file_tipo : null);
+
+  // Cosa manca per emettere, dai dati salvati: gli stessi controlli del database, per dirli tutti insieme.
+  function mancanze(o) {
+    const m = [], t = o.totali || {}, s = societa(o.societa_id), a = o.approvazione || {};
+    if (!(o.righe || []).some(r => !r.facoltativa)) m.push(T.manca_voci);
+    if (Number(t.senza_prezzo) > 0) m.push(T.manca_prezzi(Number(t.senza_prezzo)));
+    if (!pulito(o.titolo || '')) m.push(T.manca_titolo);
+    if (!(o.cliente || {}).nome) m.push(T.manca_cliente);
+    if (!(o.testi || {}).pagamento) m.push(T.manca_pagamento);
+    if (!s || !(s.termini || []).includes(o.lingua)) m.push(T.manca_tc);
+    if (a.serve && !a.valida && !io.puo_approvare) m.push(T.manca_approvazione);
+    if (!o.prova && oggiRoma() < '2027-01-01') m.push(T.manca_2027);
+    return m;
+  }
+
+  // Finestra che ferma la pagina mentre si emette o si creano i documenti.
+  function progresso(testo) {
+    const riga = el('p', { class: 'attesa-testo', text: testo, role: 'status', 'aria-live': 'polite' });
+    const velo = el('div', { class: 'velo centro', role: 'dialog', 'aria-modal': 'true', 'aria-busy': 'true' },
+      el('div', { class: 'dialogo attesa' }, el('div', { class: 'rotella', 'aria-hidden': 'true' }), riga,
+        el('p', { class: 'aiuto', text: T.attendi })));
+    const blocca = e => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', blocca);
+    document.body.append(velo);
+    return {
+      testo: t => { riga.textContent = t; },
+      chiudi: () => { window.removeEventListener('beforeunload', blocca); velo.remove(); },
+    };
+  }
+
+  async function caricaFile(percorso, blob, tipo) {
+    let r;
+    try { r = await sb.storage.from(BUCKET).upload(percorso, blob, { contentType: tipo, upsert: false }); }
+    catch (e) { throw new Errore('rete'); }
+    if (r.error) {
+      const st = String(r.error.statusCode || r.error.status || ''), m = String(r.error.message || '');
+      // già salvato da un tentativo precedente: il contenuto è lo stesso, fatto dalla stessa copia
+      if (st === '409' || /already exists|duplicate/i.test(m)) return;
+      console.error('File non salvato', st, m);
+      throw new Errore(/fetch|network|load failed/i.test(m) ? 'rete' : 'file_non_salvato');
+    }
+  }
+
+  async function scaricaFile(percorso, nome) {
+    let r;
+    try { r = await sb.storage.from(BUCKET).download(percorso); }
+    catch (e) { avviso(T.err_rete, true); return; }
+    if (r.error || !r.data) { console.error('File non scaricato', r.error); avviso(T.err_file_non_scaricato, true); return; }
+    const url = URL.createObjectURL(r.data);
+    const a = el('a', { href: url, download: (nome || nomeFile(percorso)).replace(/[\\/:*?"<>|]+/g, '-') });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  }
+
+  // PDF e Word dalla copia dell'emissione; p dice quali file mancano (percorso) e quali no (null).
+  async function creaDocumenti(doc, p, passo) {
+    if (!window.DOCUMENTI) throw new Errore('libreria_non_caricata');
+    if (p.pdf) {
+      passo(T.creo_pdf);
+      const b = await window.DOCUMENTI.pdf(doc);
+      passo(T.carico_file);
+      await caricaFile(p.pdf, b, TIPO_PDF);
+    }
+    if (p.word) {
+      passo(T.creo_word);
+      const b = await window.DOCUMENTI.word(doc);
+      passo(T.carico_file);
+      await caricaFile(p.word, b, TIPO_WORD);
+    }
+  }
+
+  async function emetti(o, mio) {
+    const prog = progresso(T.emetto);
+    let r;
+    try { r = await rpc('offerta_emetti', { p_id: o.id, p_modifiche: o.modifiche }); }
+    catch (e) {
+      prog.chiudi();
+      if (mio !== giro) return;
+      avviso(testoErrore(e), true);
+      if (e.codice === 'modificata_da_altri') { inSospeso = () => false; vistaOfferta(o.id); }
+      return;
+    }
+    inSospeso = () => false;
+    const d = r.documento || {};
+    try {
+      await creaDocumenti(d, { pdf: r.file_pdf, word: r.file_docx }, prog.testo);
+      prog.chiudi();
+      avviso(T.emessa_ok(d.codice + ' rev. ' + d.revisione));
+    } catch (e) {
+      prog.chiudi();
+      console.error('Documenti non creati', e);
+      avviso(T.documenti_ko(senzaPunto(testoErrore(e))), true);
+    }
+    if (mio === giro) vistaOfferta(o.id);
+  }
+
+  // Rifà i documenti che mancano di una revisione, dalla sua copia: escono identici.
+  async function rifaiDocumenti(o, v, mio) {
+    if (!await puoLasciare()) return;
+    const prog = progresso(T.creo_documenti);
+    try {
+      const d = await rpc('offerta_documento', { p_id: o.id, p_revisione: v.revisione });
+      await creaDocumenti(d.documento, { pdf: d.pdf ? null : d.file_pdf, word: d.word ? null : d.file_docx }, prog.testo);
+      prog.chiudi();
+      avviso(T.documenti_ok);
+    } catch (e) {
+      prog.chiudi();
+      console.error('Documenti non creati', e);
+      avviso(testoErrore(e), true);
+    }
+    if (mio === giro) vistaOfferta(o.id);
+  }
+
+  function schedaDocumenti(o, mio) {
+    const revs = (o.revisioni || []).slice().sort((a, b) => b.revisione - a.revisione);
+    const scarica = (presente, percorso, nome) => (presente
+      ? el('button', { class: 'btn link', type: 'button', text: T.scarica, onclick: () => scaricaFile(percorso, nome) })
+      : el('span', { class: 'chip neg', text: T.manca_file }));
+    function firmata(v) {
+      if (!v.firmata) return '—';
+      const est = (v.firmata.match(/\.(pdf|jpg|png)$/i) || [])[1] || 'pdf';
+      const nome = `${o.codice || 'offerta'}-rev${v.revisione}-${T.firmata_nome}.${est}`;
+      if (v.firmata_presente) return scarica(true, v.firmata, nome);
+      // esito salvato ma file non arrivato: si carica nello stesso posto, con lo stesso tipo
+      const input = el('input', { type: 'file', accept: est === 'pdf' ? '.pdf,application/pdf' : est === 'png' ? '.png,image/png' : '.jpg,.jpeg,image/jpeg', hidden: true });
+      input.addEventListener('change', async () => {
+        const f = input.files[0];
+        input.value = '';
+        if (!f) return;
+        const err = controllaFile(f) || (estensione(f) !== est ? T.err_file_stesso_tipo(est) : null);
+        if (err) { avviso(err, true); return; }
+        if (!await puoLasciare()) return;
+        const prog = progresso(T.carico_file);
+        try { await caricaFile(v.firmata, f, TIPI[est]); prog.chiudi(); avviso(T.file_caricato); }
+        catch (e) { prog.chiudi(); avviso(testoErrore(e), true); }
+        if (mio === giro) vistaOfferta(o.id);
+      });
+      return [scarica(false), ' ', el('button', { class: 'btn link', type: 'button', text: T.carica_firmata, onclick: () => input.click() }), input];
+    }
+    const riga = v => el('tr', null,
+      el('td', { class: 'codice', text: String(v.revisione) }),
+      el('td', null, dataOra(v.emessa_il),
+        v.emessa_da ? el('span', { class: 'sotto', text: nomeCognome(v.emessa_da) }) : null,
+        v.scade_il ? el('span', { class: 'sotto', text: T.valida_fino(data(v.scade_il)) }) : null),
+      el('td', { class: 'num', text: soldi(v.totale, o.valuta) }),
+      el('td', null, scarica(v.pdf, v.file_pdf)),
+      el('td', null, scarica(v.word, v.file_docx)),
+      el('td', null, firmata(v)),
+      el('td', null, !v.pdf || !v.word ? el('button', { class: 'btn piccolo', type: 'button', text: T.crea_documenti,
+        onclick: ev => { ev.target.disabled = true; rifaiDocumenti(o, v, mio).finally(() => { ev.target.disabled = false; }); } }) : null));
+    return el('div', { class: 'card' },
+      el('h2', { text: T.documenti }),
+      el('p', { class: 'spiega', text: T.documenti_spiega }),
+      el('div', { class: 'tabella-box' }, el('table', { class: 'documenti' },
+        el('thead', null, el('tr', null, [T.col_rev, T.col_emessa, T.col_totale, T.col_pdf, T.col_word, T.col_firmata, '']
+          .map((h, i) => el('th', { class: i === 2 ? 'num' : null, text: h })))),
+        el('tbody', null, revs.map(riga)))));
+  }
+
+  // Approvazione delle condizioni particolari: il commerciale chiede, chi può approvare approva o respinge.
+  // Non cambia il contatore delle modifiche: l'OK vale finché nessuno salva.
+  function schedaApprovazione(o, mio, nonSalvate) {
+    const a = o.approvazione || {};
+    const chi = x => nomeCognome(x && x.da) || '—', quando = x => dataOra(x && x.il);
+    const riga = (testo, x, classe) => el('div', { class: 'appr-riga' + (classe ? ' ' + classe : '') },
+      el('p', { text: testo }), x && x.nota ? el('p', { class: 'appr-nota', text: '«' + x.nota + '»' }) : null);
+    const inAttesa = !!a.richiesta && !a.approvata && !a.respinta;
+    const testa = el('h2', { text: T.approvazione });
+    if (a.valida) return el('div', { class: 'card' }, testa, riga(T.appr_valida(chi(a.approvata), quando(a.approvata)), a.approvata, 'ok'));
+    const stato = [
+      el('p', { class: 'spiega', text: T.appr_serve }),
+      a.approvata ? riga(T.appr_vecchia(chi(a.approvata), quando(a.approvata)), null, 'warn') : null,
+      a.respinta ? riga(T.appr_respinta(chi(a.respinta), quando(a.respinta)), a.respinta, 'neg') : null,
+      inAttesa ? riga(T.appr_richiesta(chi(a.richiesta), quando(a.richiesta)), a.richiesta, 'warn') : null,
+      io.puo_approvare ? el('p', { class: 'aiuto', text: T.appr_puoi }) : null,
+    ];
+    const decide = !!io.puo_approvare;
+    if (!decide && inAttesa) return el('div', { class: 'card' }, testa, stato);
+    const nota = el('textarea', { rows: 2, maxlength: 1000 });
+    const msg = el('p', { class: 'msg', role: 'status' });
+    const bottoni = decide
+      ? [el('button', { class: 'btn primary', type: 'button', text: T.approva, onclick: () => fai('approva') }),
+         el('button', { class: 'btn neg', type: 'button', text: T.respingi, onclick: () => fai('respingi') })]
+      : [el('button', { class: 'btn primary', type: 'button', text: T.chiedi_approvazione, onclick: () => fai('chiedi') })];
+    async function fai(azione) {
+      msg.className = 'msg err';
+      if (nonSalvate()) { msg.textContent = T.appr_prima_salva; return; }
+      const testo = pulito(nota.value) || null;
+      if (azione === 'respingi' && !testo) { msg.textContent = T.err_motivo_mancante; nota.focus(); return; }
+      msg.className = 'msg'; msg.textContent = '';
+      bottoni.forEach(b => { b.disabled = true; });
+      try {
+        const nuova = await rpc('offerta_approvazione', { p_id: o.id, p_modifiche: o.modifiche, p_azione: azione, p_nota: testo });
+        if (mio !== giro) return;
+        avviso({ chiedi: T.richiesta_ok, approva: T.approvata_ok, respingi: T.respinta_ok }[azione]);
+        disegnaOfferta(nuova, mio);
+      } catch (e) {
+        if (mio !== giro) return;
+        bottoni.forEach(b => { b.disabled = false; });
+        msg.className = 'msg err';
+        msg.textContent = testoErrore(e);
+        if (e.codice === 'modificata_da_altri') {
+          msg.append(' ', el('button', { class: 'btn link', type: 'button', text: T.ricarica, onclick: () => { inSospeso = () => false; vistaOfferta(o.id); } }));
+        }
+      }
+    }
+    return el('div', { class: 'card' }, testa, stato,
+      el('div', { class: 'modulo' }, campo(decide ? T.appr_nota_approva : T.appr_nota, nota, null, 'largo')),
+      el('div', { class: 'azioni-modulo' }, bottoni), msg);
+  }
+
+  // Esito di un'offerta emessa. Si può correggere: il database tiene ogni cambio nel registro.
+  function schedaEsito(o, mio) {
+    const e = o.esito, ultima = ultimaRevisione(o);
+    const oltre = o.stato === 'emessa' && ultima && ultima.scade_il && ultima.scade_il < oggiRoma();
+    const attuale = e
+      ? el('div', { class: 'appr-riga' },
+          el('p', { text: T.esito_attuale(T['stato_' + e.stato] || e.stato, nomeCognome(e.da) || '—', dataOra(e.il)) }),
+          e.nota ? el('p', { class: 'appr-nota', text: '«' + e.nota + '»' }) : null)
+      : el('p', { class: 'spiega', text: T.esito_nessuno });
+    const sel = el('select', null, el('option', { value: '', text: T.scegli }),
+      ['accettata', 'rifiutata', 'scaduta', 'annullata'].map(s => el('option', { value: s, text: T['stato_' + s] })),
+      o.stato !== 'emessa' ? el('option', { value: 'emessa', text: T.esito_togli }) : null);
+    const nota = el('textarea', { rows: 2, maxlength: 1000 });
+    const etNota = el('span', { text: T.esito_nota });
+    const file = el('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png' });
+    const campoFile = campo(T.copia_firmata, file, T.copia_aiuto, 'largo');
+    const msg = el('p', { class: 'msg', role: 'status' });
+    const bSalva = el('button', { class: 'btn primary', type: 'button', text: T.salva_esito });
+    const motivo = () => ['rifiutata', 'annullata'].includes(sel.value);
+    const aggiorna = () => { etNota.textContent = motivo() ? T.esito_motivo : T.esito_nota; campoFile.hidden = sel.value !== 'accettata'; };
+    sel.addEventListener('change', aggiorna);
+    aggiorna();
+    bSalva.addEventListener('click', async () => {
+      const esito = sel.value, testo = pulito(nota.value) || null;
+      const f = esito === 'accettata' ? file.files[0] : null;
+      msg.className = 'msg err';
+      if (!esito) { msg.textContent = T.err_scegli_esito; sel.focus(); return; }
+      if (motivo() && !testo) { msg.textContent = T.err_motivo_mancante; nota.focus(); return; }
+      const errFile = f ? controllaFile(f) : null;
+      if (errFile) { msg.textContent = errFile; return; }
+      msg.className = 'msg'; msg.textContent = '';
+      bSalva.disabled = true;
+      let r;
+      try { r = await rpc('offerta_esito', { p_id: o.id, p_esito: esito, p_nota: testo, p_file: f ? estensione(f) : null }); }
+      catch (err) {
+        if (mio !== giro) return;
+        bSalva.disabled = false;
+        msg.className = 'msg err'; msg.textContent = testoErrore(err);
+        return;
+      }
+      if (f && r && r.carica) {
+        const prog = progresso(T.carico_file);
+        try { await caricaFile(r.carica, f, TIPI[estensione(f)]); prog.chiudi(); avviso(T.esito_salvato); }
+        catch (err) { prog.chiudi(); avviso(T.firmata_ko(senzaPunto(testoErrore(err))), true); }
+      } else avviso(T.esito_salvato);
+      if (mio === giro) vistaOfferta(o.id);
+    });
+    return el('div', { class: 'card' },
+      el('h2', { text: T.esito }),
+      oltre ? el('p', { class: 'gia-fatte', text: T.oltre_scaduta(data(ultima.scade_il)) }) : null,
+      attuale,
+      el('h3', { class: 'sottotitolo', text: T.esito_nuovo }),
+      el('div', { class: 'modulo' }, campo(T.esito, sel), el('label', { class: 'campo largo' }, etNota, nota), campoFile),
+      el('div', { class: 'azioni-modulo' }, bSalva), msg,
+      el('p', { class: 'nota-campo', text: T.esito_spiega }));
+  }
+
+  // Nuova revisione: torna bozza con lo stesso numero. Annulla revisione: torna l'ultima versione emessa.
+  async function rivedi(o, mio, bottone) {
+    if (!await conferma(T.rivedi_titolo, T.rivedi_testo(o.revisione + 1), T.nuova_revisione, 'primary')) return;
+    bottone.disabled = true;
+    try {
+      const nuova = await rpc('offerta_rivedi', { p_id: o.id, p_modifiche: o.modifiche });
+      if (mio !== giro) return;
+      cacheOfferta = nuova;   // la bozza ha bisogno del listino: vistaOfferta lo carica se manca
+      vistaOfferta(o.id);
+    } catch (e) {
+      if (mio !== giro) return;
+      bottone.disabled = false;
+      avviso(testoErrore(e), true);
+    }
+  }
+  async function ripristina(o, mio, bottone) {
+    if (!await conferma(T.ripristina_titolo, T.ripristina_testo(o.revisione), T.annulla_revisione)) return;
+    bottone.disabled = true;
+    try {
+      const nuova = await rpc('offerta_ripristina', { p_id: o.id, p_modifiche: o.modifiche });
+      if (mio !== giro) return;
+      inSospeso = () => false;
+      avviso(T.ripristinata);
+      cacheOfferta = nuova;
+      vistaOfferta(o.id);
+    } catch (e) {
+      if (mio !== giro) return;
+      bottone.disabled = false;
+      avviso(testoErrore(e), true);
+    }
+  }
+
   // ------------------------------------------------------------------ anteprima del documento
   // Il contenuto del documento con i dati come sono ora nella pagina, anche se non salvati, nella lingua
-  // dell'offerta. Il Word e il PDF veri, impaginati come gli esempi, arrivano con l'emissione (fase B).
+  // dell'offerta. Il PDF e il Word veri si fanno all'emissione, dalla copia salvata nel database.
 
   function daSalvata(o) {
     const ultima = (o.revisioni || [])[(o.revisioni || []).length - 1];
