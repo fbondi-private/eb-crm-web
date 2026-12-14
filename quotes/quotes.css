@@ -169,6 +169,8 @@ body.fermo{overflow:hidden}
 .doc-tot tr.g td{font-weight:700; font-size:15px; color:#0E1433; border-top:2px solid #0E1433; padding-top:8px}
 .doc-opz td{vertical-align:top}
 .doc-riquadro{background:#F3F5F8; border-radius:6px; padding:12px 14px; margin-top:14px}
+.doc-riquadri{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-top:14px}
+.doc-riquadri .doc-riquadro{margin-top:0}
 .doc-avviso{background:#FBF1DE; color:#94600A; border-radius:6px; padding:8px 12px; font-size:12px; margin:12px 0 0}
 .doc-avviso.info{background:#F3F5F8; color:#5E6674}
 .doc-firme{display:grid; grid-template-columns:1fr 1fr; gap:28px; margin-top:16px}

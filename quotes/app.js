@@ -713,6 +713,7 @@
       t.paragrafo ? blocco(T.paragrafo, el('p', { class: 'testo-lungo', text: t.paragrafo })) : null,
       (t.punti || []).length ? blocco(T.punti, el('ul', { class: 'punti' }, t.punti.map(p => el('li', { text: p })))) : null,
       t.libero ? blocco(T.testo_libero, el('p', { class: 'testo-lungo', text: t.libero })) : null,
+      t.pagamento ? blocco(T.pagamento, el('p', { class: 'testo-lungo', text: t.pagamento })) : null,
       t.condizioni_libere ? blocco(T.condizioni, el('p', { class: 'testo-lungo', text: t.condizioni_libere })) : null,
     ].filter(Boolean);
     return el('div', { class: 'card' }, el('h2', { text: T.il_progetto }),
@@ -916,6 +917,8 @@
     const paragrafo = area(t.paragrafo, 5000, 4);
     const punti = area((t.punti || []).join('\n'), 20000, 6);
     const libero = area(t.libero, 10000, 3);
+    const pagamento = area(t.pagamento, 2000, 2);
+    pagamento.placeholder = T.pagamento_esempio;
     const condizioni = area(t.condizioni_libere, 5000, 3);
     const aiutoPunti = el('span', { class: 'aiuto' });
     const listaPunti = () => punti.value.split('\n').map(x => x.trim()).filter(Boolean);
@@ -927,6 +930,7 @@
       const l = pulito(libero.value); if (l) v.libero = l;
       if ((t.condizioni || []).length) v.condizioni = t.condizioni;
       const c = pulito(condizioni.value); if (c) v.condizioni_libere = c;
+      const pg = pulito(pagamento.value); if (pg) v.pagamento = pg;
       return v;
     }
     function errori() {
@@ -953,6 +957,7 @@
         campo(T.paragrafo, paragrafo, T.paragrafo_aiuto, 'largo'),
         el('label', { class: 'campo largo' }, T.punti, punti, aiutoPunti),
         campo(T.testo_libero, libero, T.testo_libero_aiuto, 'largo'),
+        campo(T.pagamento, pagamento, T.pagamento_aiuto, 'largo'),
         campo(T.condizioni, condizioni, T.condizioni_aiuto, 'largo')));
     return {
       nodo, valori, controlla: errori, suModifica: f => ascolti.push(f),
@@ -1318,9 +1323,11 @@
             el('div', { class: 'doc-desc', text: x.r.nota || '' })),
           el('td', { class: 'r', text: x.prezzo === null ? D.suRichiesta
             : sd(Number(x.r.sconto) ? x.prezzo * (100 - Number(x.r.sconto)) / 100 : x.prezzo) + ' / ' + x.unita })))))] : null,
-        testi.condizioni_libere ? el('div', { class: 'doc-riquadro' }, el('div', { class: 'doc-kick', text: D.part }),
-          el('p', { class: 'doc-testo', text: testi.condizioni_libere })) : null,
-        el('p', { class: 'doc-avviso info', text: D.pagamento })),
+        el('div', { class: 'doc-riquadri' },
+          el('div', { class: 'doc-riquadro' }, el('div', { class: 'doc-kick', text: D.pag }),
+            testi.pagamento ? el('p', { class: 'doc-testo', text: testi.pagamento }) : el('p', { class: 'doc-testo' }, manca(D.senzaPagamento))),
+          testi.condizioni_libere ? el('div', { class: 'doc-riquadro' }, el('div', { class: 'doc-kick', text: D.part }),
+            el('p', { class: 'doc-testo', text: testi.condizioni_libere })) : null)),
       sezione('03', D.s03,
         el('p', { class: 'doc-avviso' + ((s.termini || []).includes(l) ? ' info' : ''),
           text: ((s.termini || []).includes(l) ? D.tcSi : D.tcNo)(s.nome, D.lingua[l]) })),
