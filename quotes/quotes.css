@@ -78,6 +78,27 @@ table.righe{min-width:860px}
 .righe input.errato, .sconto-totale input.errato{border-color:var(--neg); background:var(--neg-soft)}
 .righe td.azioni .btn{margin-left:2px}
 .righe .sotto .chip{margin:2px 0 0 6px}
+/* voci modificate (crm_09): il pannello «✎», il listino accanto, la descrizione */
+.righe tr.aperta td{background:var(--accent-soft); border-bottom-color:transparent}
+.righe tr.modifica-voce td{background:var(--accent-soft); padding:4px 10px 14px}
+.pannello-voce{background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:12px 14px}
+.pannello-voce .aiuto{margin:0 0 10px; font-size:12.5px; color:var(--muted)}
+.pannello-voce .campo input, .pannello-voce .campo textarea{width:100%; box-sizing:border-box}
+.pannello-voce .campo textarea{min-height:120px; font-size:13.5px; line-height:1.45}
+.pannello-voce .azioni-modulo{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px}
+.pannello-voce .msg{margin:8px 0 0}
+.btn.piccolo.attivo{background:var(--accent-soft); color:var(--accent-ink); border-color:var(--accent)}
+.sotto.riferimento{display:block; font-size:12px; color:var(--warn)}
+.sotto.barrato{display:block; font-size:12px; color:var(--muted); text-decoration:line-through}
+.prezzo-voce{white-space:nowrap}
+.desc-voce{margin:4px 0 0; font-size:12.5px; color:var(--ink-2); line-height:1.4; max-width:560px}
+.desc-voce p, .desc-voce h5{margin:0 0 2px; font-size:12.5px}
+.desc-voce h5{font-weight:650; color:var(--muted); letter-spacing:.03em; margin-top:4px}
+.desc-voce ul{margin:0 0 2px; padding-left:18px}
+.desc-voce.chiusa{max-height:4.3em; overflow:hidden;
+  -webkit-mask-image:linear-gradient(#000 55%, transparent); mask-image:linear-gradient(#000 55%, transparent)}
+.btn.link.piccolo{font-size:12px; padding:0}
+.filtro-spunta{display:inline-flex; margin-left:4px}
 .nome-articolo{font-weight:600}
 .centro, td.centro, th.centro{text-align:center}
 td.netto{white-space:nowrap; font-weight:600}

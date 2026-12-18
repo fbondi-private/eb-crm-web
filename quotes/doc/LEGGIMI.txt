@@ -1,3 +1,4 @@
-Caratteri, logo e foto dei documenti delle offerte (PDF e Word), caricati solo quando servono.
+Caratteri e logo dei documenti delle offerte (PDF e Word), caricati solo quando servono.
 - Inter, Inter Medium: carattere di Rasmus Andersson (rsms.me/inter), SIL Open Font License 1.1 (testo in Inter-OFL.txt).
-- logo.jpg e hero-*.jpg: logo e foto di Eventboost, le stesse del modello (modello-offerta/prototipo/asset).
+- logo.jpg: logo di Eventboost, lo stesso del modello (modello-offerta/prototipo/asset).
+  Dal 18/12/2026 i documenti non hanno più la foto di copertina (versione leggera per la stampa).

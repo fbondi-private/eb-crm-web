@@ -322,7 +322,7 @@
 
   // ------------------------------------------------------------------ elenco
 
-  const filtri = { stato: '', societa_id: '', testo: '' };
+  const filtri = { stato: '', societa_id: '', testo: '', modificate: false };
   const LIMITE_ELENCO = 500;
 
   function vistaElenco() {
@@ -340,8 +340,12 @@
     const testo = el('input', { class: 'cerca-testo', type: 'search', placeholder: T.cerca_offerte, 'aria-label': T.cerca_offerte,
       value: filtri.testo, maxlength: 100 });
 
+    const soloMod = el('input', { type: 'checkbox', checked: filtri.modificate });
+    const spuntaMod = el('label', { class: 'spunta filtro-spunta' }, soloMod, T.solo_modificate);
+
     let tTesto = null;
     const ricarica = () => carica(box, mio);
+    soloMod.addEventListener('change', () => { filtri.modificate = soloMod.checked; ricarica(); });
     selStato.addEventListener('change', () => { filtri.stato = selStato.value; ricarica(); });
     if (selSoc) selSoc.addEventListener('change', () => { filtri.societa_id = selSoc.value; ricarica(); });
     testo.addEventListener('input', () => {
@@ -357,7 +361,7 @@
         el('div', null, el('h1', { text: T.offerte }), el('p', { class: 'spiega', text: T.offerte_spiega })),
         el('div', { class: 'strumenti' }, nuova)),
       (io.societa || []).length ? null : el('p', { class: 'gia-fatte', text: T.nessuna_societa }),
-      el('div', { class: 'filtri' }, selStato, selSoc, testo),
+      el('div', { class: 'filtri' }, selStato, selSoc, testo, spuntaMod),
       box);
     ricarica();
   }
@@ -370,6 +374,7 @@
     else if (filtri.stato) f.stato = filtri.stato;
     if (filtri.societa_id) f.societa_id = filtri.societa_id;
     if (filtri.testo) f.testo = filtri.testo.slice(0, 100);
+    if (filtri.modificate) f.modificate = true;
     let righe;
     try { righe = await rpc('offerte_elenco', { filtri: f }); }
     catch (e) {
@@ -380,7 +385,7 @@
     if (mio !== giro || qui !== ultimaRicerca) return;
     righe = righe || [];
     if (!righe.length) {
-      const filtrato = filtri.stato || filtri.societa_id || filtri.testo;
+      const filtrato = filtri.stato || filtri.societa_id || filtri.testo || filtri.modificate;
       metti(box, el('p', { class: 'vuoto', text: filtrato ? T.nessuna_offerta_filtro : T.nessuna_offerta }));
       return;
     }
@@ -396,7 +401,8 @@
         el('td', { class: 'num' }, soldi(o.totale, o.valuta),
           o.senza_prezzo > 0 ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.senza_prezzo(o.senza_prezzo) })) : null),
         el('td', { class: 'num' }, pct(o.sconto_pct),
-          o.segnala ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.sconto_alto })) : null),
+          o.segnala ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.sconto_alto })) : null,
+          o.voci_modificate > 0 ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.voci_modificate(o.voci_modificate) })) : null),
         el('td', null, etichettaStato(o.stato),
           o.da_approvare ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.da_approvare })) : null,
           o.oltre_validita ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.oltre_validita })) : null),
@@ -631,6 +637,10 @@
     return a && a.prezzo !== null && a.prezzo !== undefined ? Number(a.prezzo) : null;
   }
   const rigaLibera = codice => { const a = articolo(codice); return !!a && a.stato === 'Riga libera'; };
+  // solo la lingua chiesta, senza ripiegare sull'altra: come «l.nome ->> lingua» nel database
+  const soloLingua = (v, l) => (v && typeof v === 'object' ? v[l] || '' : v || '');
+  const senzaCr = t => String(t === null || t === undefined ? '' : t).replace(/\r/g, '').trim();
+  const descListino = (a, l) => (a ? senzaCr(soloLingua(a.descrizione, l)) : '');
   // l'articolo è previsto per la lingua e la valuta dell'offerta?
   const ammesso = (a, l, v) => !a.valute || ((a.valute[l] || []).includes(v));
   const normale = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -741,6 +751,22 @@
       c.length ? c : el('p', { class: 'vuoto', text: T.nessun_testo }));
   }
 
+  // Descrizione di una voce: le prime righe, «mostra tutto» per il resto.
+  function descrizioneBreve(testo) {
+    const t = senzaCr(testo);
+    if (!t) return null;
+    const corta = t.split('\n').filter(x => x.trim()).length <= 3 && t.length <= 240;
+    const box = el('div', { class: 'desc-voce' + (corta ? '' : ' chiusa') }, descNodi(t));
+    if (corta) return box;
+    const b = el('button', { class: 'btn link piccolo', type: 'button', text: T.mostra_tutto, 'aria-expanded': 'false' });
+    b.addEventListener('click', () => {
+      const chiusa = box.classList.toggle('chiusa');
+      b.textContent = chiusa ? T.mostra_tutto : T.mostra_meno;
+      b.setAttribute('aria-expanded', String(!chiusa));
+    });
+    return [box, b];
+  }
+
   function schedaRighe(o) {
     const righe = o.righe || [];
     const t = o.totali || {};
@@ -753,23 +779,33 @@
             el('th', { class: 'num', text: T.col_netto }))),
           el('tbody', null, righe.map(r => {
             const calc = (t.righe || []).find(x => x.id === r.id) || {};
-            const a = articolo(r.codice);
+            const a = articolo(r.codice), li = r.listino && typeof r.listino === 'object' ? r.listino : null;
+            const prezzoCambiato = li && li.prezzo !== null && li.prezzo !== undefined && r.prezzo !== null && r.prezzo !== undefined;
+            const desc = r.descrizione !== null && r.descrizione !== undefined ? r.descrizione : (a ? soloLingua(a.descrizione, o.lingua) : '');
             return el('tr', null,
-              el('td', null, el('span', { class: 'nome-articolo', text: nomeArticolo(r, o.lingua) }),
+              el('td', { class: 'articolo' }, el('span', { class: 'nome-articolo', text: nomeArticolo(r, o.lingua) }),
+                r.modificata ? el('span', { class: 'chip warn', text: T.modificata }) : null,
                 r.facoltativa ? el('span', { class: 'chip info', text: T.facoltativa }) : null,
+                li ? el('span', { class: 'sotto riferimento', text: T.listino_era([r.nome && li.nome ? '«' + li.nome + '»' : null,
+                  prezzoCambiato ? soldi(li.prezzo, o.valuta) : null, r.descrizione !== null && r.descrizione !== undefined ? T.descrizione_cambiata : null]
+                  .filter(Boolean).join(' · ')) }) : null,
+                descrizioneBreve(desc),
                 r.nota ? el('span', { class: 'sotto', text: r.nota }) : null),
               el('td', { class: 'num', text: numero(r.quantita) }),
               el('td', { class: 'num' }, calc.prezzo === null || calc.prezzo === undefined ? T.manca_prezzo : soldi(calc.prezzo, o.valuta),
+                prezzoCambiato ? el('span', { class: 'sotto barrato', text: T.listino_breve + ' ' + soldi(li.prezzo, o.valuta) }) : null,
                 a ? el('span', { class: 'sotto', text: '/ ' + inLingua(a.unita, o.lingua) }) : null),
               el('td', { class: 'num', text: Number(r.sconto) ? pct(r.sconto) : '' }),
               el('td', { class: 'num' + (r.facoltativa ? ' fuori' : ''), text: calc.netto === null || calc.netto === undefined ? '—' : soldi(calc.netto, o.valuta) }));
           })))),
-        el('div', { class: 'piede-righe' }, el('div', { class: 'totali-box' }, tabellaTotali(t, o.valuta, o.sconto_finale))),
+        el('div', { class: 'piede-righe' }, el('div', { class: 'totali-box' },
+          tabellaTotali(t, o.valuta, o.sconto_finale, righe.filter(r => r.modificata).length))),
       ] : el('p', { class: 'vuoto', text: T.nessuna_voce }));
   }
 
   // Totali: le righe di sconto compaiono solo se ci sono sconti; sotto, i segnali dell'elenco.
-  function tabellaTotali(t, valuta, sfPct) {
+  // «nMod»: quante voci hanno nome, descrizione o prezzo cambiati rispetto al listino.
+  function tabellaTotali(t, valuta, sfPct, nMod) {
     const riga = (etichetta, valore, classe) => el('tr', classe ? { class: classe } : null,
       el('td', { text: etichetta }), el('td', { class: 'num', text: valore }));
     const sr = Number(t.sconti_righe) || 0, sf = Number(t.sconto_finale) || 0;
@@ -781,8 +817,10 @@
         sf ? riga(T.sconto_finale(pct(sfPct)), '− ' + soldi(sf, valuta), 'sconto') : null,
         riga(T.totale_offerta, soldi(t.totale, valuta), 'totale'))),
       el('div', { class: 'segnali' },
-        Number(t.sconti) > 0 ? el('span', { class: 'chip ' + (t.segnala ? 'warn' : 'info'),
-          text: T.sconto_complessivo(pct(t.sconto_pct)) + (t.segnala ? ' · ' + T.segnalata : '') }) : null,
+        Number(t.sconto_pct) > 0 ? el('span', { class: 'chip ' + (t.segnala ? 'warn' : 'info'),
+          text: (Number(t.listino_rif) > Number(t.listino) ? T.sotto_listino(pct(t.sconto_pct)) : T.sconto_complessivo(pct(t.sconto_pct)))
+            + (t.segnala ? ' · ' + T.segnalata : '') }) : null,
+        nMod ? el('span', { class: 'chip warn', text: T.voci_modificate(nMod) }) : null,
         t.senza_prezzo ? el('span', { class: 'chip neg', text: T.senza_prezzo(t.senza_prezzo) + ' · ' + T.non_emettibile }) : null),
     ];
   }
@@ -794,7 +832,8 @@
   function schedaBozza(o, mio) {
     const dati = editorDati(o, mio);
     const progetto = editorProgetto(o);
-    const righe = editorRighe(o, { lingua: () => dati.valori().lingua, valuta: () => dati.valori().valuta });
+    const righe = editorRighe(o, { societa: () => dati.valori().societa_id, lingua: () => dati.valori().lingua,
+      valuta: () => dati.valori().valuta });
     const msg = el('p', { class: 'msg', role: 'status' });
     const stato = el('span', { class: 'non-salvate' });
     const bSalva = el('button', { class: 'btn primary', type: 'button', text: T.salva_modifiche });
@@ -1000,42 +1039,54 @@
     };
   }
 
-  // Voci di costo della bozza: articoli del listino con quantità, prezzo (solo per gli articoli senza
-  // prezzo di listino), sconto %, facoltativa, descrizione (solo «Riga libera») e nota.
-  // Sotto, lo sconto sul totale e i totali, ricalcolati a ogni tasto con conti.js.
+  // Voci di costo. Gli articoli vengono dal listino; con «✎» si cambiano nome, descrizione e prezzo di una voce
+  // (crm_09): il cliente vede i valori nuovi come se fossero quelli di listino, mentre qui la voce resta segnata
+  // «modificata», con il listino del momento accanto. Una voce cambiata si può salvare tra i «prodotti modificati»
+  // della società, per riusarla in altre offerte.
   function editorRighe(o, ctx) {
     let k = 0;
     const righe = (o.righe || []).map(r => ({
       k: ++k, codice: r.codice, quantita: testoNumero(r.quantita), prezzo: testoNumero(r.prezzo),
       sconto: Number(r.sconto) ? testoNumero(r.sconto) : '', facoltativa: !!r.facoltativa,
-      nome: r.nome || '', nota: r.nota || '' }));
+      nome: r.nome || '', nota: r.nota || '', descrizione: r.descrizione || '', prodotto_id: r.prodotto_id || null, aperta: false }));
     const ascolti = [];
     const avvisa = () => ascolti.forEach(f => f());
     const inSconto = el('input', { type: 'text', inputmode: 'decimal', class: 'num', autocomplete: 'off',
       value: Number(o.sconto_finale) ? testoNumero(o.sconto_finale) : '', placeholder: '0' });
     inSconto.addEventListener('input', () => { aggiornaConti(); avvisa(); });
 
-    // la riga come la vuole offerta_salva
+    // la riga come la vuole offerta_salva: i valori uguali al listino non sono modifiche (come nel database)
     function perDb(r) {
+      const l = ctx.lingua(), a = articolo(r.codice), pl = prezzoListino(r.codice), libera = rigaLibera(r.codice);
       const q = leggiNumero(r.quantita), s = leggiNumero(r.sconto);
+      let p = leggiNumero(r.prezzo);
+      if (p !== null && pl !== null && p === pl) p = null;
+      let nome = pulito(r.nome) || null;
+      if (nome && !libera && a && nome === soloLingua(a.nome, l)) nome = null;
+      let desc = senzaCr(r.descrizione) || null;
+      if (desc && a && desc === descListino(a, l)) desc = null;
       return {
-        codice: r.codice, quantita: q,
-        prezzo: prezzoListino(r.codice) === null ? leggiNumero(r.prezzo) : null,
+        codice: r.codice, quantita: q, prezzo: p,
         sconto: s === null ? 0 : s, facoltativa: r.facoltativa,
-        nome: rigaLibera(r.codice) ? (pulito(r.nome) || null) : null,
-        nota: pulito(r.nota) || null,
+        nome, nota: pulito(r.nota) || null, descrizione: desc, prodotto_id: r.prodotto_id || null,
       };
     }
-    // la riga per i conti: i campi non validi contano zero (il salvataggio li blocca)
+    // voce modificata: nome, descrizione o prezzo diversi dal listino (la «Riga libera» si scrive sempre)
+    function modificata(r) {
+      if (rigaLibera(r.codice)) return false;
+      const x = perDb(r);
+      return x.nome !== null || x.descrizione !== null || (x.prezzo !== null && prezzoListino(r.codice) !== null);
+    }
+    // la riga per i conti: vince il prezzo della voce; i campi non validi contano zero (il salvataggio li blocca)
     function perConti(r) {
-      const pl = prezzoListino(r.codice);
-      const p = pl !== null ? pl : leggiNumero(r.prezzo);
+      const pl = prezzoListino(r.codice), p = leggiNumero(r.prezzo);
       const q = leggiNumero(r.quantita), s = leggiNumero(r.sconto);
-      return { prezzo: p === null || isNaN(p) ? null : p, quantita: valido(q, 0, 1000000) ? q : 0,
+      return { prezzo: valido(p, 0, 10000000) ? p : pl, rif: pl, quantita: valido(q, 0, 1000000) ? q : 0,
         sconto: valido(s, 0, 100) ? s : 0, facoltativa: r.facoltativa };
     }
     const scontoFinale = () => { const s = leggiNumero(inSconto.value); return valido(s, 0, 100) ? s : 0; };
     const contiOra = () => CONTI.conti(righe.map(perConti), scontoFinale());
+    const nomeOra = (r, l) => pulito(r.nome) || nomeArticolo({ codice: r.codice }, l);
 
     function errori() {
       const e = [];
@@ -1044,13 +1095,12 @@
         if (!articolo(r.codice)) e.push(T.riga_err(n, T.err_articolo_non_valido));
         const q = leggiNumero(r.quantita);
         if (!valido(q, 0.01, 1000000)) e.push(T.riga_err(n, T.err_quantita_non_valida));
-        if (prezzoListino(r.codice) === null) {
-          const p = leggiNumero(r.prezzo);
-          if (p !== null && !valido(p, 0, 10000000)) e.push(T.riga_err(n, T.err_prezzo_non_valido));
-        }
+        const p = leggiNumero(r.prezzo);
+        if (p !== null && !valido(p, 0, 10000000)) e.push(T.riga_err(n, T.err_prezzo_non_valido));
         const s = leggiNumero(r.sconto);
         if (s !== null && !valido(s, 0, 100)) e.push(T.riga_err(n, T.err_sconto_non_valido));
         if (rigaLibera(r.codice) && !pulito(r.nome)) e.push(T.riga_err(n, T.err_nome_mancante));
+        if (senzaCr(r.descrizione).length > 4000) e.push(T.riga_err(n, T.err_descrizione_lunga));
       });
       const sf = leggiNumero(inSconto.value);
       if (sf !== null && !valido(sf, 0, 100)) e.push(T.err_sconto_finale);
@@ -1097,32 +1147,77 @@
       const fac = el('input', { type: 'checkbox', checked: r.facoltativa, 'aria-label': T.col_facoltativa });
       fac.addEventListener('change', () => { r.facoltativa = fac.checked; aggiornaConti(); avvisa(); });
       const netto = el('td', { class: 'num netto' });
-      vivi.set(r.k, { netto, q, p, s, nome });
+      const nomeEl = libera ? null : el('span', { class: 'nome-articolo' });
+      const chipMod = el('span', { class: 'chip warn', text: T.modificata, hidden: true });
+      const rif = el('span', { class: 'sotto riferimento', hidden: true });
+      const prezzoBox = pl === null ? null : el('span', { class: 'prezzo-voce' });
+      const pannello = r.aperta ? pannelloModifica(r, a, pl, libera, l, v) : null;
+      vivi.set(r.k, { netto, q, p, s, nome, nomeEl, chipMod, rif, prezzoBox, pp: pannello && pannello.prezzo });
       const sposta = d => { const j = i + d; [righe[i], righe[j]] = [righe[j], righe[i]]; disegnaRighe(); avvisa(); };
       const chip = a && a.stato === 'Al costo' ? T.al_costo : a && a.stato === 'Listino SMS a parte' ? T.listino_sms : null;
-      return el('tr', null,
+      const tr = el('tr', r.aperta ? { class: 'aperta' } : null,
         el('td', { class: 'articolo' },
-          libera ? nome : el('span', { class: 'nome-articolo', text: a ? inLingua(a.nome, l) || r.codice : r.codice }),
-          el('span', { class: 'sotto' }, r.codice,
+          libera ? nome : nomeEl,
+          el('span', { class: 'sotto' }, r.codice, chipMod,
+            r.prodotto_id ? el('span', { class: 'chip info', text: T.da_prodotto }) : null,
             chip ? el('span', { class: 'chip info', text: chip }) : null,
             !a ? el('span', { class: 'chip neg', text: T.fuori_listino }) : null,
             a && !ammesso(a, l, v) ? el('span', { class: 'chip warn', text: T.non_in_valuta(v) }) : null),
+          rif,
+          r.aperta ? null : descrizioneBreve(senzaCr(r.descrizione) || (a ? descListino(a, l) : '')),
           nota),
         el('td', { class: 'num' }, q),
-        el('td', { class: 'num' }, pl === null ? p : soldi(pl, v),
+        el('td', { class: 'num' }, pl === null ? p : prezzoBox,
           a ? el('span', { class: 'sotto', text: '/ ' + inLingua(a.unita, l) }) : null),
         el('td', { class: 'num' }, s),
         el('td', { class: 'centro' }, fac),
         netto,
         el('td', { class: 'azioni centro' },
+          el('button', { class: 'btn piccolo' + (r.aperta ? ' attivo' : ''), type: 'button', text: '✎', title: T.modifica_voce,
+            'aria-label': T.modifica_voce, 'aria-expanded': String(r.aperta), disabled: !a,
+            onclick: () => { r.aperta = !r.aperta; disegnaRighe(); } }),
           el('button', { class: 'btn piccolo', type: 'button', text: '↑', title: T.su, 'aria-label': T.su, disabled: i === 0, onclick: () => sposta(-1) }),
           el('button', { class: 'btn piccolo', type: 'button', text: '↓', title: T.giu, 'aria-label': T.giu, disabled: i === righe.length - 1, onclick: () => sposta(1) }),
           el('button', { class: 'btn piccolo neg', type: 'button', text: '✕', title: T.togli, 'aria-label': T.togli,
             onclick: () => { righe.splice(i, 1); disegnaRighe(); disegnaRisultati(); avvisa(); } })));
+      return pannello ? [tr, pannello.tr] : tr;
     }
+
+    // «Modifica»: nome, descrizione e prezzo della voce; «Torna al listino»; «Salva tra i prodotti modificati»
+    function pannelloModifica(r, a, pl, libera, l, v) {
+      const vivo = (x, campo) => { x.addEventListener('input', () => { r[campo] = x.value; aggiornaConti(); avvisa(); }); return x; };
+      const inNome = libera ? null : vivo(el('input', { type: 'text', maxlength: 200, autocomplete: 'off',
+        value: pulito(r.nome) || soloLingua(a.nome, l) || inLingua(a.nome, l), placeholder: inLingua(a.nome, l) }), 'nome');
+      const inDesc = vivo(el('textarea', { rows: 6, maxlength: 4000,
+        value: senzaCr(r.descrizione) || descListino(a, l), placeholder: T.descrizione_ph }), 'descrizione');
+      const inPrezzo = pl === null ? null : vivo(el('input', { type: 'text', inputmode: 'decimal', class: 'num medio', autocomplete: 'off',
+        value: leggiNumero(r.prezzo) !== null ? r.prezzo : testoNumero(pl), placeholder: testoNumero(pl) }), 'prezzo');
+      const msg = el('p', { class: 'msg', role: 'status' });
+      const bSalvaPm = el('button', { class: 'btn', type: 'button', text: T.pm_salva });
+      bSalvaPm.addEventListener('click', () => salvaProdotto(r, msg, bSalvaPm));
+      const torna = () => {
+        r.nome = libera ? r.nome : ''; r.descrizione = ''; if (pl !== null) r.prezzo = ''; r.prodotto_id = null;
+        disegnaRighe(); avvisa();
+      };
+      const tr = el('tr', { class: 'modifica-voce' }, el('td', { colspan: 7 },
+        el('div', { class: 'pannello-voce' },
+          el('p', { class: 'aiuto', text: libera ? T.modifica_libera_aiuto : T.modifica_aiuto }),
+          el('div', { class: 'modulo' },
+            inNome ? campo(T.nome_voce, inNome, T.listino_valore(inLingua(a.nome, l)), 'largo') : null,
+            inPrezzo ? campo(T.prezzo_voce, inPrezzo, T.prezzo_voce_aiuto(soldi(pl, v))) : null,
+            campo(T.descrizione_voce, inDesc, T.descrizione_aiuto, 'largo')),
+          el('div', { class: 'azioni-modulo' },
+            libera ? null : el('button', { class: 'btn', type: 'button', text: T.torna_listino, onclick: torna }),
+            bSalvaPm,
+            el('button', { class: 'btn link', type: 'button', text: T.chiudi, onclick: () => { r.aperta = false; disegnaRighe(); } })),
+          msg)));
+      return { tr, prezzo: inPrezzo };
+    }
+
     function aggiornaConti() {
-      const v = ctx.valuta();
+      const l = ctx.lingua(), v = ctx.valuta();
       const c = contiOra();
+      let nMod = 0;
       righe.forEach((r, i) => {
         const x = vivi.get(r.k);
         if (!x) return;
@@ -1132,19 +1227,39 @@
         x.netto.classList.toggle('manca', n === null && !r.facoltativa);
         x.netto.classList.toggle('fuori', r.facoltativa);
         x.q.classList.toggle('errato', !valido(leggiNumero(r.quantita), 0.01, 1000000));
-        if (x.p) { const p = leggiNumero(r.prezzo); x.p.classList.toggle('errato', p !== null && !valido(p, 0, 10000000)); }
+        const p = leggiNumero(r.prezzo), pErr = p !== null && !valido(p, 0, 10000000);
+        if (x.p) x.p.classList.toggle('errato', pErr);
+        if (x.pp) x.pp.classList.toggle('errato', pErr);
         const s = leggiNumero(r.sconto);
         x.s.classList.toggle('errato', s !== null && !valido(s, 0, 100));
         if (x.nome) x.nome.classList.toggle('errato', !pulito(r.nome));
+        // nome, prezzo e segno «modificata» seguono quello che si scrive in «Modifica»
+        const a = articolo(r.codice), pl = prezzoListino(r.codice), mod = modificata(r);
+        if (mod) nMod++;
+        if (x.nomeEl) x.nomeEl.textContent = nomeOra(r, l);
+        x.chipMod.hidden = !mod;
+        if (x.prezzoBox) {
+          const proprio = valido(p, 0, 10000000) && p !== pl;
+          metti(x.prezzoBox, soldi(proprio ? p : pl, v),
+            proprio ? el('span', { class: 'sotto barrato', text: T.listino_breve + ' ' + soldi(pl, v) }) : null);
+        }
+        x.rif.hidden = !mod;
+        if (mod && a) {
+          const d = perDb(r);
+          x.rif.textContent = T.listino_era([d.nome !== null ? '«' + inLingua(a.nome, l) + '»' : null,
+            d.prezzo !== null && pl !== null ? soldi(pl, v) : null, d.descrizione !== null ? T.descrizione_cambiata : null].filter(Boolean).join(' · '));
+        }
       });
       const sf = leggiNumero(inSconto.value);
       inSconto.classList.toggle('errato', sf !== null && !valido(sf, 0, 100));
-      metti(boxTotali, tabellaTotali(c, v, scontoFinale()),
+      metti(boxTotali, tabellaTotali(c, v, scontoFinale(), nMod),
         righe.some(r => r.facoltativa) ? el('p', { class: 'nota-campo', text: T.facoltative_fuori }) : null);
     }
 
-    // ricerca nel listino
+    // ricerca nel listino o fra i prodotti modificati della società
     const cerca = el('input', { type: 'search', class: 'cerca-testo', maxlength: 60, placeholder: T.cerca_listino, 'aria-label': T.cerca_listino });
+    const selFonte = el('select', { class: 'filtro', 'aria-label': T.fonte },
+      el('option', { value: 'listino', text: T.fonte_listino }), el('option', { value: 'pm', text: T.fonte_modificati }));
     const selFam = el('select', { class: 'filtro', 'aria-label': T.famiglia });
     const selMar = el('select', { class: 'filtro', 'aria-label': T.marchio });
     const boxRis = el('div', { class: 'listino-ris' });
@@ -1172,6 +1287,11 @@
           inLingua(a.famiglia, 'it'), inLingua(a.famiglia, 'en'), a.marchio].join(' ')).includes(p)));
     }
     function disegnaRisultati() {
+      const pm = selFonte.value === 'pm';
+      selFam.hidden = pm; selMar.hidden = pm;
+      cerca.placeholder = pm ? T.cerca_modificati : T.cerca_listino;
+      cerca.setAttribute('aria-label', cerca.placeholder);
+      if (pm) { disegnaPm(); return; }
       const ris = trova();
       if (ris === null) { metti(boxRis, el('p', { class: 'aiuto', text: T.listino_aiuto })); return; }
       if (!ris.length) { metti(boxRis, el('p', { class: 'vuoto', text: T.listino_nessuno })); return; }
@@ -1188,16 +1308,107 @@
             : soldi(a.prezzo, v) + ' / ' + inLingua(a.unita, l))))),
         ris.length > 40 ? el('p', { class: 'aiuto', text: T.listino_troppi(ris.length) }) : null);
     }
+
+    // prodotti modificati: si leggono una volta per società, lingua e valuta dell'offerta
+    const PM = new Map();
+    const chiavePm = () => [ctx.societa(), ctx.lingua(), ctx.valuta()].join('|');
+    async function caricaPm() {
+      const c = chiavePm();
+      PM.set(c, null);
+      disegnaRisultati();
+      let r;
+      try { r = await rpc('prodotti_modificati_elenco', { filtri: { societa_id: ctx.societa(), lingua: ctx.lingua(), valuta: ctx.valuta() } }); }
+      catch (e) { PM.set(c, { errore: testoErrore(e) }); }
+      if (r !== undefined) PM.set(c, r || []);
+      if (selFonte.value === 'pm' && chiavePm() === c) disegnaRisultati();
+    }
+    function disegnaPm() {
+      const c = chiavePm();
+      if (!PM.has(c)) { caricaPm(); return; }
+      const elenco = PM.get(c);
+      if (elenco === null) { metti(boxRis, el('p', { class: 'carica', text: T.carico })); return; }
+      if (!Array.isArray(elenco)) {
+        metti(boxRis, el('p', { class: 'msg err', text: elenco.errore },
+          ' ', el('button', { class: 'btn link', type: 'button', text: T.riprova, onclick: caricaPm })));
+        return;
+      }
+      if (!elenco.length) { metti(boxRis, el('p', { class: 'vuoto', text: T.pm_nessuno })); return; }
+      const v = ctx.valuta(), pieno = righe.length >= 100;
+      const parole = normale(cerca.value).split(/\s+/).filter(Boolean);
+      const ris = elenco.filter(m => parole.every(p => normale([m.codice, m.nome, m.deal_titolo, m.cliente,
+        (m.listino || {}).nome].join(' ')).includes(p)));
+      if (!ris.length) { metti(boxRis, el('p', { class: 'vuoto', text: T.listino_nessuno })); return; }
+      metti(boxRis,
+        el('p', { class: 'aiuto', text: T.pm_aiuto }),
+        pieno ? el('p', { class: 'msg err', text: T.massimo_righe }) : null,
+        el('ul', { class: 'listino-lista' }, ris.slice(0, 40).map(m => {
+          const lp = m.listino && m.listino.prezzo !== null && m.listino.prezzo !== undefined ? Number(m.listino.prezzo) : null;
+          return el('li', null,
+            el('button', { class: 'btn piccolo', type: 'button', text: T.aggiungi, disabled: pieno || !articolo(m.codice), onclick: () => aggiungiProdotto(m) }),
+            el('span', { class: 'voce' },
+              el('span', { class: 'nome-articolo', text: m.nome }),
+              el('span', { class: 'sotto', text: [m.codice, m.deal_titolo, m.cliente].filter(Boolean).join(' · ') }),
+              el('span', { class: 'sotto', text: T.pm_salvato(nomeCognome(m.creato_da) || '—', data(m.creato_il)) })),
+            el('span', { class: 'prezzo' },
+              m.prezzo === null || m.prezzo === undefined ? el('span', { class: 'chip info', text: T.prezzo_in_offerta }) : soldi(m.prezzo, v),
+              lp !== null && lp !== Number(m.prezzo) ? el('span', { class: 'sotto barrato', text: T.listino_breve + ' ' + soldi(lp, v) }) : null,
+              m.mio || (io && io.puo_listino) ? el('span', { class: 'sotto' },
+                el('button', { class: 'btn link', type: 'button', text: T.archivia, onclick: ev => archiviaPm(m, ev.currentTarget) })) : null));
+        })),
+        ris.length > 40 ? el('p', { class: 'aiuto', text: T.listino_troppi(ris.length) }) : null);
+    }
+    async function archiviaPm(m, b) {
+      if (!await conferma(T.archivia_titolo, T.archivia_testo(m.nome), T.archivia, 'primary')) return;
+      b.disabled = true;
+      try { await rpc('prodotto_modificato_archivia', { p_id: m.id, p_attivo: false }); }
+      catch (e) { b.disabled = false; avviso(testoErrore(e), true); return; }
+      for (const [c, lista] of PM) if (Array.isArray(lista)) PM.set(c, lista.filter(x => x.id !== m.id));
+      avviso(T.pm_archiviato(m.nome));
+      disegnaRisultati();
+    }
+    async function salvaProdotto(r, msg, b) {
+      const scrivi = (t, err) => { msg.textContent = t || ''; msg.className = 'msg' + (err ? ' err' : ''); };
+      if (ctx.societa() !== o.societa_id || ctx.lingua() !== o.lingua || ctx.valuta() !== o.valuta) { scrivi(T.pm_salva_prima, true); return; }
+      const libera = rigaLibera(r.codice);
+      if (!modificata(r) && !(libera && pulito(r.nome))) { scrivi(T.pm_niente, true); return; }
+      const p = leggiNumero(r.prezzo);
+      if (p !== null && !valido(p, 0, 10000000)) { scrivi(T.err_prezzo_non_valido, true); return; }
+      if (senzaCr(r.descrizione).length > 4000) { scrivi(T.err_descrizione_lunga, true); return; }
+      const x = perDb(r);
+      b.disabled = true; scrivi(T.salvo);
+      let m;
+      try {
+        m = await rpc('prodotto_modificato_salva', { p_offerta: o.id,
+          dati: { codice: r.codice, nome: x.nome, descrizione: x.descrizione, prezzo: x.prezzo } });
+      } catch (e) { b.disabled = false; scrivi(testoErrore(e), true); return; }
+      r.prodotto_id = m.id;   // la voce ricorda da quale prodotto viene (si salva con l'offerta)
+      const c = chiavePm(), lista = PM.get(c);
+      if (Array.isArray(lista)) PM.set(c, [m].concat(lista));
+      disegnaRighe(); disegnaRisultati(); avvisa();
+      avviso(T.pm_salvato_ok(m.nome));
+    }
+
     function aggiungi(codice) {
       if (righe.length >= 100) return;
-      righe.push({ k: ++k, codice, quantita: '1', prezzo: '', sconto: '', facoltativa: false, nome: '', nota: '' });
+      righe.push({ k: ++k, codice, quantita: '1', prezzo: '', sconto: '', facoltativa: false, nome: '', nota: '',
+        descrizione: '', prodotto_id: null, aperta: false });
       disegnaRighe();
       if (righe.length >= 100) disegnaRisultati();
       avvisa();
       avviso(T.aggiunta(nomeArticolo({ codice }, ctx.lingua())));
       if (rigaLibera(codice)) vivi.get(k).nome.focus();
     }
+    function aggiungiProdotto(m) {
+      if (righe.length >= 100 || !articolo(m.codice)) return;
+      righe.push({ k: ++k, codice: m.codice, quantita: '1', prezzo: m.prezzo === null || m.prezzo === undefined ? '' : testoNumero(m.prezzo),
+        sconto: '', facoltativa: false, nome: m.nome || '', nota: '', descrizione: m.descrizione || '', prodotto_id: m.id, aperta: false });
+      disegnaRighe();
+      if (righe.length >= 100) disegnaRisultati();
+      avvisa();
+      avviso(T.aggiunta(m.nome));
+    }
     cerca.addEventListener('input', disegnaRisultati);
+    selFonte.addEventListener('change', disegnaRisultati);
     selFam.addEventListener('change', disegnaRisultati);
     selMar.addEventListener('change', disegnaRisultati);
 
@@ -1220,7 +1431,7 @@
       el('p', { class: 'spiega', text: T.righe_spiega }),
       vuoto, boxTabella,
       el('h3', { class: 'sottotitolo', text: T.aggiungi_voce }),
-      el('div', { class: 'filtri' }, cerca, selFam, selMar),
+      el('div', { class: 'filtri' }, selFonte, cerca, selFam, selMar),
       boxRis,
       el('h3', { class: 'sottotitolo', text: T.totali }),
       el('div', { class: 'piede-righe' },
@@ -1229,7 +1440,8 @@
     return {
       nodo, cambiati, controlla: errori, suModifica: f => ascolti.push(f), conti: contiOra, scontoFinale,
       ridisegna: () => { disegnaRighe(); disegnaRisultati(); },
-      perAnteprima: () => righe.map(r => Object.assign(perConti(r), { codice: r.codice, nome: rigaLibera(r.codice) ? pulito(r.nome) : null, nota: pulito(r.nota) || null })),
+      perAnteprima: () => righe.map(r => { const x = perDb(r);
+        return Object.assign(perConti(r), { codice: r.codice, nome: x.nome, descrizione: x.descrizione, nota: x.nota }); }),
     };
   }
 
@@ -1604,9 +1816,10 @@
 
     const voci = (c.righe || []).map(r => {
       const a = articolo(r.codice), pl = prezzoListino(r.codice);
-      const p = pl !== null ? pl : (r.prezzo === null || r.prezzo === undefined || r.prezzo === '' ? null : Number(r.prezzo));
-      return { r, prezzo: p, nome: r.nome || (a ? inLingua(a.nome, l) : '') || r.codice,
-        desc: a ? inLingua(a.descrizione, l) : '', unita: a ? inLingua(a.unita, l) : '' };
+      const proprio = r.prezzo === null || r.prezzo === undefined || r.prezzo === '' ? null : Number(r.prezzo);
+      const vale = x => x !== null && x !== undefined && x !== '';
+      return { r, prezzo: proprio !== null ? proprio : pl, nome: r.nome || (a ? inLingua(a.nome, l) : '') || r.codice,
+        desc: vale(r.descrizione) ? r.descrizione : a ? soloLingua(a.descrizione, l) : '', unita: a ? inLingua(a.unita, l) : '' };
     });
     const t = CONTI.conti(voci.map(x => ({ prezzo: x.prezzo, quantita: x.r.quantita, sconto: x.r.sconto, facoltativa: x.r.facoltativa })), c.sconto_finale);
     voci.forEach((x, i) => { x.netto = t.righe[i].netto; });

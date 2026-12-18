@@ -3,16 +3,17 @@
 // i numeri sono quelli del CRM e il documento di una revisione resta lo stesso anche se poi il listino cambia.
 // Impaginazione del modello (modello-offerta/prototipo/gen/genera.js): copertina, 01 progetto, 02 investimento,
 // 03 termini e condizioni su una sola pagina a due colonne, 04 accettazione.
+// Dal 18/12/2026 versione leggera per la stampa (richiesta di Franco): niente foto in copertina, niente fondi scuri;
+// la banda dell'investimento e l'intestazione della tabella hanno un fondo chiaro.
 // Librerie e caratteri si caricano solo quando servono, dalla pagina stessa (nessuna risorsa da internet):
-// lib/pdfmake.min.js (0.3.16, MIT), lib/docx.iife.js (9.16.2, MIT), doc/ (caratteri Inter, foto, OFL).
+// lib/pdfmake.min.js (0.3.16, MIT), lib/docx.iife.js (9.16.2, MIT), doc/ (caratteri Inter, logo, OFL).
 // Testi dei documenti in testi.js (TESTI_DOC), nella lingua dell'offerta.
 (function () {
   'use strict';
 
   const C = { or: 'FF5C02', ink: '1B1F2A', grey: '5E6674', lgrey: '8A92A0', soft: 'E7ECF1', panel: 'F3F5F8',
-    green: '1C9770', greenBg: 'E3F4EE', navy: '0E1433', white: 'FFFFFF', band2: 'C9CEDA', body: '3A4050' };
+    green: '1C9770', greenBg: 'E3F4EE', body: '3A4050' };
   const H = k => '#' + C[k];                       // colori per pdfmake
-  const FOTO = { SRL: 'hero-SRL.jpg', SA: 'hero-SA.jpg', INC: 'hero-INC.jpg', EDU: 'hero-LTD.jpg' };
   const WEB = 'eventboost.com';
   const TC_PT = { it: 6.9, en: 7.5 };              // corpo delle T&C, come nel modello (verificato in Chrome e in Word)
   const TC_LH = 1.34;
@@ -291,10 +292,10 @@
     const bOff = biglietto(D.offerta, `${D.n} ${p.codice}`, [riga(`${D.rev} ${p.rev}`), riga(`${D.data}: ${p.giorno(p.data)}`),
       riga(`${D.valida} ${p.giorno(p.scade)}`, { ink: true, sopra: true }), riga(p.valutaTxt)]);
     const destraBanda = [
-      p.t.sconti > 0 ? { text: [D.list + '  ', { text: p.sd(p.t.listino), color: H('white'), font: 'Medium' }] } : null,
-      p.t.sconti > 0 ? { text: [D.sc + '  ', { text: '−' + p.sd(p.t.sconti), color: H('white'), font: 'Medium' }] } : null,
-      { text: [D.vf + '  ', { text: p.giorno(p.scade), color: H('white'), font: 'Medium' }] },
-    ].filter(Boolean).map(x => Object.assign(x, { fontSize: 9, color: H('band2'), alignment: 'right', lineHeight: lh(1.8) }));
+      p.t.sconti > 0 ? { text: [D.list + '  ', { text: p.sd(p.t.listino), color: H('ink'), font: 'Medium' }] } : null,
+      p.t.sconti > 0 ? { text: [D.sc + '  ', { text: '−' + p.sd(p.t.sconti), color: H('ink'), font: 'Medium' }] } : null,
+      { text: [D.vf + '  ', { text: p.giorno(p.scade), color: H('ink'), font: 'Medium' }] },
+    ].filter(Boolean).map(x => Object.assign(x, { fontSize: 9, color: H('grey'), alignment: 'right', lineHeight: lh(1.8) }));
     const copertina = [
       { columns: [
         { width: 15 * MM * 1200 / 444, image: img.logo, height: 15 * MM },
@@ -302,17 +303,17 @@
           { text: `${D.n} ${p.codice} · rev. ${p.rev}`, font: 'Medium', fontSize: 9, color: H('grey'), alignment: 'right', margin: [0, 1 * MM, 0, 0] }],
           margin: [0, 13, 0, 0] },
       ], margin: [0, -(PAG.top - 14 * MM), 0, 7 * MM] },
-      { image: img.foto, cover: { width: W, height: 62.5 * MM, valign: 'center', align: 'center' }, width: W, height: 62.5 * MM },
-      kick(`${D.per} ${p.cliente}`, { margin: [0, 9 * MM, 0, 0] }),
+      kick(`${D.per} ${p.cliente}`, { margin: [0, 30 * MM, 0, 0] }),
       { text: p.titolo, bold: true, fontSize: 28, lineHeight: lh(1.12), characterSpacing: -0.56, margin: [0, 2 * MM, 0, 2.5 * MM] },
       { table: { widths: [cw - 9 * MM, gap, cw - 9 * MM, gap, cw - 9 * MM], body: [[bCliente, vuota(), bRef, vuota(), bOff]], dontBreakRows: true },
         layout: layoutRiquadri(4 * MM, 4.5 * MM, 4.5 * MM), margin: [0, 6.5 * MM, 0, 0] },
       { table: { widths: ['*', 'auto'], dontBreakRows: true, body: [[
-        { stack: [kick(D.inv, { colore: H('band2') }),
+        { stack: [kick(D.inv),
           { text: p.sd(p.t.totale), bold: true, fontSize: 27, color: H('or'), characterSpacing: -0.27, lineHeight: lh(1.15), margin: [0, 1 * MM, 0, 0] },
-          { text: p.iva, fontSize: 8, color: H('band2') }], fillColor: H('navy'), verticalAlignment: 'middle' },
-        { stack: destraBanda, fillColor: H('navy'), verticalAlignment: 'middle' },
-      ]] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: i => (i ? 4 * MM : 8 * MM), paddingRight: i => (i ? 8 * MM : 4 * MM),
+          { text: p.iva, fontSize: 8, color: H('grey') }], fillColor: H('panel'), verticalAlignment: 'middle' },
+        { stack: destraBanda, fillColor: H('panel'), verticalAlignment: 'middle' },
+      ]] }, layout: { hLineWidth: i => (i === 0 ? 2 : 0), hLineColor: () => H('or'), vLineWidth: () => 0,
+        paddingLeft: i => (i ? 4 * MM : 8 * MM), paddingRight: i => (i ? 8 * MM : 4 * MM),
         paddingTop: () => 7 * MM, paddingBottom: () => 7 * MM }, margin: [0, 8 * MM, 0, 0] },
     ];
 
@@ -339,7 +340,7 @@
     const pesi = [4416, 1550, 850, 1350, 1700], somma = pesi.reduce((a, b) => a + b, 0);
     const larg = pesi.map(x => x * W / somma - 6 * MM);   // al netto dei 3 mm per lato di ogni cella
     const th = (t, al) => ({ text: String(t).toUpperCase(), bold: true, fontSize: 6.8, characterSpacing: 0.82, lineHeight: 1,
-      color: H('white'), fillColor: H('ink'), alignment: al });
+      color: H('ink'), fillColor: H('soft'), alignment: al });
     const corpo = [[th(D.th[0]), th(D.th[1], 'right'), th(D.th[2], 'center'), th(D.th[3], 'center'), th(D.th[4], 'right')]];
     const seguito = new Set();   // righe che continuano la descrizione della voce sopra
     p.nelTotale.forEach((v, i) => {
@@ -460,15 +461,14 @@
   }
 
   async function immagini(p) {
-    const [logo, foto] = await Promise.all([file('logo.jpg'), file(FOTO[p.socId] || FOTO.SRL)]);
-    return { logo, foto };
+    return { logo: await file('logo.jpg') };
   }
 
   async function pdf(d) {
     const p = prepara(d);
     const [pm, img] = await Promise.all([pdfmake(), immagini(p)]);
     const dataUrl = async u8 => 'data:image/jpeg;base64,' + await base64(u8);
-    const im = { logo: await dataUrl(img.logo), foto: await dataUrl(img.foto) };
+    const im = { logo: await dataUrl(img.logo) };
     const tc = await impaginaTc(pm, p);
     const giro = { paginaTc: 0 };
     await pm.createPdf(definizionePdf(p, im, tc, giro)).getBuffer();   // primo giro: in che pagina cadono le T&C
@@ -522,8 +522,7 @@
       table([row([cell([P(imgD(img.logo, logoW, logoH))], { w: 5000, va: X.VerticalAlign.CENTER }),
         cell([kickW(D.off, { al: RT }), P(R(`${D.n} ${p.codice} · rev. ${p.rev}`, { s: 9, f: 'Inter Medium', c: C.grey }), { al: RT })],
           { w: WW - 5000, va: X.VerticalAlign.CENTER })])], [5000, WW - 5000]),
-      P(imgD(img.foto, 658, Math.round(658 * 390 / 1092)), { bf: 360 }),
-      P(R(`${D.per} ${p.cliente}`, { s: 7, b: true, c: C.or, sp: 20, caps: true }), { bf: 480, af: 80 }),
+      P(R(`${D.per} ${p.cliente}`, { s: 7, b: true, c: C.or, sp: 20, caps: true }), { bf: 1700, af: 80 }),
       P(R(p.titolo, { s: 28, b: true }), { af: 480, ln: 260 }),
     ];
     const g = (s, c, o = {}) => P(R(s, { s: 8.5, c: c || C.grey, f: o.f }), { ln: 300, bf: o.bf || 0 });
@@ -545,11 +544,11 @@
     const bandaDx = [
       ...(p.t.sconti > 0 ? [[D.list, p.sd(p.t.listino)], [D.sc, '−' + p.sd(p.t.sconti)]] : []),
       [D.vf, p.giorno(p.scade)],
-    ].map(([a, b]) => P([R(a + '  ', { s: 9, c: C.band2 }), R(b, { s: 9, c: C.white, f: 'Inter Medium' })], { al: RT, ln: 380 }));
+    ].map(([a, b]) => P([R(a + '  ', { s: 9, c: C.grey }), R(b, { s: 9, c: C.ink, f: 'Inter Medium' })], { al: RT, ln: 380 }));
     cover.push(table([row([
-      cell([kickW(D.inv, { c: C.band2, af: 40 }), P(R(p.sd(p.t.totale), { s: 27, b: true, c: C.or }), { ln: 240 }), P(R(p.iva, { s: 8, c: C.band2 }), { bf: 40 })],
-        { w: bandL, bg: C.navy, mt: 380, mb: 380, ml: 450, mr: 100, va: X.VerticalAlign.CENTER }),
-      cell(bandaDx, { w: WW - bandL, bg: C.navy, mt: 380, mb: 380, ml: 100, mr: 450, va: X.VerticalAlign.CENTER }),
+      cell([kickW(D.inv, { af: 40 }), P(R(p.sd(p.t.totale), { s: 27, b: true, c: C.or }), { ln: 240 }), P(R(p.iva, { s: 8, c: C.grey }), { bf: 40 })],
+        { w: bandL, bg: C.panel, mt: 380, mb: 380, ml: 450, mr: 100, va: X.VerticalAlign.CENTER, bd: cb({ top: line(C.or, 16) }) }),
+      cell(bandaDx, { w: WW - bandL, bg: C.panel, mt: 380, mb: 380, ml: 100, mr: 450, va: X.VerticalAlign.CENTER, bd: cb({ top: line(C.or, 16) }) }),
     ])], [bandL, WW - bandL]));
 
     // ---- 01 progetto
@@ -577,7 +576,7 @@
 
     // ---- 02 investimento
     const cols = [4616, 1550, 850, 1150, 1700];
-    const th = (x, w, al) => cell([P(R(x, { s: 6.8, b: true, c: C.white, sp: 16, caps: true }), { al })], { w, bg: C.ink, mt: 140, mb: 140, ml: 170, mr: 170 });
+    const th = (x, w, al) => cell([P(R(x, { s: 6.8, b: true, c: C.ink, sp: 16, caps: true }), { al })], { w, bg: C.soft, mt: 140, mb: 140, ml: 170, mr: 170 });
     const costRows = [row([th(D.th[0], cols[0]), th(D.th[1], cols[1], RT), th(D.th[2], cols[2], CE), th(D.th[3], cols[3], CE), th(D.th[4], cols[4], RT)], { head: true })];
     p.nelTotale.forEach((v, i) => {
       const bg = i % 2 ? C.panel : undefined;
