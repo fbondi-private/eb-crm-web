@@ -118,9 +118,9 @@
     return r.data;
   }
 
-  async function pipedrive(body) {
+  async function pipedrive(body, funzione) {
     let r;
-    try { r = await sb.functions.invoke('crm-pipedrive', { body }); } catch (e) { throw new Errore('rete'); }
+    try { r = await sb.functions.invoke(funzione || 'crm-pipedrive', { body }); } catch (e) { throw new Errore('rete'); }
     if (r.error) {
       let codice = 'pipedrive_errore', stato = 0;
       const ctx = r.error.context;
@@ -405,7 +405,8 @@
           o.voci_modificate > 0 ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.voci_modificate(o.voci_modificate) })) : null),
         el('td', null, etichettaStato(o.stato),
           o.da_approvare ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.da_approvare })) : null,
-          o.oltre_validita ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.oltre_validita })) : null),
+          o.oltre_validita ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.oltre_validita })) : null,
+          o.pipedrive_da_fare ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.pd_da_aggiornare })) : null),
         el('td', { class: 'num', text: data(o.aggiornata_il) }));
     }));
     metti(box,
@@ -860,7 +861,7 @@
     segna();
     bEmetti.addEventListener('click', async () => {
       if (nonSalvate() || manca.length) return;
-      if (!await conferma(T.emetti_titolo, T.emetti_testo(o.revisione + 1, o.prova), T.emetti, 'primary')) return;
+      if (!await conferma(T.emetti_titolo, T.emetti_testo(o.revisione + 1, o.prova, o.pipedrive_previsto), T.emetti, 'primary')) return;
       emetti(o, mio);
     });
 
@@ -1556,14 +1557,71 @@
     const d = r.documento || {};
     try {
       await creaDocumenti(d, { pdf: r.file_pdf, word: r.file_docx }, prog.testo);
-      prog.chiudi();
-      avviso(T.emessa_ok(d.codice + ' rev. ' + d.revisione));
     } catch (e) {
       prog.chiudi();
       console.error('Documenti non creati', e);
       avviso(T.documenti_ko(senzaPunto(testoErrore(e))), true);
+      if (mio === giro) vistaOfferta(o.id);
+      return;
     }
+    // con il PDF salvato, l'offerta va in Pipedrive (se previsto)
+    const pd = await scriviPipedrive(o.id, 'emissione', d.revisione, statoPd(ultimaRevisione(r.offerta || {})), prog);
+    prog.chiudi();
+    avviso(T.emessa_ok(d.codice + ' rev. ' + d.revisione) + pd.testo, pd.errore);
     if (mio === giro) vistaOfferta(o.id);
+  }
+
+  // ------------------------------------------------------------------ Pipedrive (fase C)
+  // Lo stato di una scrittura viene dal database: non_previsto, da_fare, in_corso, fatto, errore, superata.
+  const statoPd = x => ((x && x.pipedrive) || {}).stato || null;
+  const daScrivere = stato => stato === 'da_fare' || stato === 'errore';
+
+  // Scrive in Pipedrive con la funzione crm-pipedrive-scrivi: cosa scrivere lo decide il database.
+  // Restituisce il testo da aggiungere all'avviso; non lancia errori.
+  async function scriviPipedrive(id, azione, revisione, stato, prog) {
+    if (!daScrivere(stato)) return { testo: '', errore: false };
+    if (prog) prog.testo(T.aggiorno_pipedrive);
+    try {
+      const x = await pipedrive(azione === 'emissione' ? { azione, offerta_id: id, revisione } : { azione, offerta_id: id }, 'crm-pipedrive-scrivi');
+      const v = x && x.valore;
+      if (v && v.uguale === false) return { testo: ' ' + T.pd_valore_diverso(soldi(v.pipedrive, v.valuta), soldi(v.offerta, v.valuta)), errore: true };
+      return { testo: ' ' + (azione === 'emissione' ? T.pd_ok : T.pd_nota_ok), errore: false };
+    } catch (e) {
+      console.error('Pipedrive non aggiornato', e);
+      return { testo: ' ' + T.pd_ko(senzaPunto(testoErrore(e))), errore: true };
+    }
+  }
+
+  async function aggiornaPipedrive(o, azione, revisione, stato, mio) {
+    if (!await puoLasciare()) return;
+    const prog = progresso(T.aggiorno_pipedrive);
+    const pd = await scriviPipedrive(o.id, azione, revisione, stato, prog);
+    prog.chiudi();
+    avviso(pd.testo.trim() || T.pd_ok, pd.errore);
+    if (mio === giro) vistaOfferta(o.id);
+  }
+
+  // Cella «Pipedrive» di una revisione nella scheda «Documenti».
+  function cellaPipedrive(o, v, mio) {
+    const p = v.pipedrive || {};
+    if (p.stato === 'fatto') {
+      const val = p.valore || {};
+      return [el('span', { class: 'chip ok', text: T.pd_fatto }),
+        el('span', { class: 'sotto', text: dataOra(p.il) }),
+        val.uguale === false ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.pd_valore_diverso_breve(soldi(val.pipedrive, o.valuta)) })) : null,
+        el('span', { class: 'sotto' }, el('a', { href: linkDeal(o.deal_id), target: '_blank', rel: 'noopener', text: T.apri_pipedrive }))];
+    }
+    if (p.stato === 'superata') return el('span', { class: 'sotto', text: T.pd_superata });
+    if (p.stato === 'in_corso') return el('span', { class: 'chip warn', text: T.pd_in_corso });
+    if (!daScrivere(p.stato)) return '—';
+    const errore = p.stato === 'errore' && p.errore
+      ? el('span', { class: 'sotto', text: T.pd_errore_breve(senzaPunto(testoErrore({ codice: p.errore.codice }))) }) : null;
+    const bottone = v.pdf
+      ? el('button', { class: 'btn piccolo', type: 'button', text: T.pd_aggiorna,
+          onclick: ev => { ev.target.disabled = true; aggiornaPipedrive(o, 'emissione', v.revisione, p.stato, mio).finally(() => { ev.target.disabled = false; }); } })
+      : el('span', { class: 'sotto', text: T.pd_serve_pdf });
+    return [el('span', { class: 'chip ' + (p.stato === 'errore' ? 'neg' : 'warn'), text: p.stato === 'errore' ? T.pd_non_riuscito : T.pd_da_aggiornare }),
+      errore, el('span', { class: 'sotto' }, bottone)];
   }
 
   // Rifà i documenti che mancano di una revisione, dalla sua copia: escono identici.
@@ -1573,8 +1631,9 @@
     try {
       const d = await rpc('offerta_documento', { p_id: o.id, p_revisione: v.revisione });
       await creaDocumenti(d.documento, { pdf: d.pdf ? null : d.file_pdf, word: d.word ? null : d.file_docx }, prog.testo);
+      const pd = v.revisione === o.revisione ? await scriviPipedrive(o.id, 'emissione', v.revisione, statoPd(v), prog) : { testo: '', errore: false };
       prog.chiudi();
-      avviso(T.documenti_ok);
+      avviso(T.documenti_ok + pd.testo, pd.errore);
     } catch (e) {
       prog.chiudi();
       console.error('Documenti non creati', e);
@@ -1585,6 +1644,7 @@
 
   function schedaDocumenti(o, mio) {
     const revs = (o.revisioni || []).slice().sort((a, b) => b.revisione - a.revisione);
+    const conPd = revs.some(v => statoPd(v) && statoPd(v) !== 'non_previsto');
     const scarica = (presente, percorso, nome) => (presente
       ? el('button', { class: 'btn link', type: 'button', text: T.scarica, onclick: () => scaricaFile(percorso, nome) })
       : el('span', { class: 'chip neg', text: T.manca_file }));
@@ -1618,14 +1678,15 @@
       el('td', null, scarica(v.pdf, v.file_pdf)),
       el('td', null, scarica(v.word, v.file_docx)),
       el('td', null, firmata(v)),
+      conPd ? el('td', null, cellaPipedrive(o, v, mio)) : null,
       el('td', null, !v.pdf || !v.word ? el('button', { class: 'btn piccolo', type: 'button', text: T.crea_documenti,
         onclick: ev => { ev.target.disabled = true; rifaiDocumenti(o, v, mio).finally(() => { ev.target.disabled = false; }); } }) : null));
     return el('div', { class: 'card' },
       el('h2', { text: T.documenti }),
-      el('p', { class: 'spiega', text: T.documenti_spiega }),
+      el('p', { class: 'spiega', text: T.documenti_spiega + ' ' + (conPd ? T.pd_spiega : o.prova ? T.pd_non_previsto : '') }),
       el('div', { class: 'tabella-box' }, el('table', { class: 'documenti' },
-        el('thead', null, el('tr', null, [T.col_rev, T.col_emessa, T.col_totale, T.col_pdf, T.col_word, T.col_firmata, '']
-          .map((h, i) => el('th', { class: i === 2 ? 'num' : null, text: h })))),
+        el('thead', null, el('tr', null, [T.col_rev, T.col_emessa, T.col_totale, T.col_pdf, T.col_word, T.col_firmata, conPd ? T.col_pipedrive : null, '']
+          .filter(h => h !== null).map((h, i) => el('th', { class: i === 2 ? 'num' : null, text: h })))),
         el('tbody', null, revs.map(riga)))));
   }
 
@@ -1688,7 +1749,8 @@
     const attuale = e
       ? el('div', { class: 'appr-riga' },
           el('p', { text: T.esito_attuale(T['stato_' + e.stato] || e.stato, nomeCognome(e.da) || '—', dataOra(e.il)) }),
-          e.nota ? el('p', { class: 'appr-nota', text: '«' + e.nota + '»' }) : null)
+          e.nota ? el('p', { class: 'appr-nota', text: '«' + e.nota + '»' }) : null,
+          notaPipedrive(o, e, mio))
       : el('p', { class: 'spiega', text: T.esito_nessuno });
     const sel = el('select', null, el('option', { value: '', text: T.scegli }),
       ['accettata', 'rifiutata', 'scaduta', 'annullata'].map(s => el('option', { value: s, text: T['stato_' + s] })),
@@ -1721,11 +1783,16 @@
         msg.className = 'msg err'; msg.textContent = testoErrore(err);
         return;
       }
+      const stPd = statoPd(r && r.esito);
+      const prog = f && r && r.carica ? progresso(T.carico_file) : daScrivere(stPd) ? progresso(T.aggiorno_pipedrive) : null;
+      let esitoMsg = T.esito_salvato, esitoErr = false;
       if (f && r && r.carica) {
-        const prog = progresso(T.carico_file);
-        try { await caricaFile(r.carica, f, TIPI[estensione(f)]); prog.chiudi(); avviso(T.esito_salvato); }
-        catch (err) { prog.chiudi(); avviso(T.firmata_ko(senzaPunto(testoErrore(err))), true); }
-      } else avviso(T.esito_salvato);
+        try { await caricaFile(r.carica, f, TIPI[estensione(f)]); }
+        catch (err) { esitoMsg = T.firmata_ko(senzaPunto(testoErrore(err))); esitoErr = true; }
+      }
+      const pd = await scriviPipedrive(o.id, 'esito', null, stPd, prog);
+      if (prog) prog.chiudi();
+      avviso(esitoMsg + pd.testo, esitoErr || pd.errore);
       if (mio === giro) vistaOfferta(o.id);
     });
     return el('div', { class: 'card' },
@@ -1736,6 +1803,17 @@
       el('div', { class: 'modulo' }, campo(T.esito, sel), el('label', { class: 'campo largo' }, etNota, nota), campoFile),
       el('div', { class: 'azioni-modulo' }, bSalva), msg,
       el('p', { class: 'nota-campo', text: T.esito_spiega }));
+  }
+
+  // Riga sotto l'esito: la nota in Pipedrive è scritta, o da scrivere (con il bottone).
+  function notaPipedrive(o, e, mio) {
+    const st = statoPd(e);
+    if (st === 'fatto') return el('p', { class: 'aiuto', text: T.pd_nota_fatta(dataOra(e.pipedrive.il)) });
+    if (st === 'in_corso') return el('p', { class: 'aiuto', text: T.pd_in_corso });
+    if (!daScrivere(st)) return null;
+    return el('p', { class: 'aiuto' }, el('span', { class: 'chip ' + (st === 'errore' ? 'neg' : 'warn'), text: T.pd_nota_da_scrivere }), ' ',
+      el('button', { class: 'btn piccolo', type: 'button', text: T.pd_scrivi_nota,
+        onclick: ev => { ev.target.disabled = true; aggiornaPipedrive(o, 'esito', null, st, mio).finally(() => { ev.target.disabled = false; }); } }));
   }
 
   // Nuova revisione: torna bozza con lo stesso numero. Annulla revisione: torna l'ultima versione emessa.

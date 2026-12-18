@@ -174,10 +174,11 @@ Object.assign(window.TESTI.it, {
   // fase B: emissione, approvazione, revisione, esito, documenti
   da_approvare: 'Da approvare', oltre_validita: 'oltre la validità',
   emetti: 'Emetti', emetti_titolo: 'Emettere l\'offerta?',
-  emetti_testo: (rev, prova) => (rev === 1
+  emetti_testo: (rev, prova, pd) => (rev === 1
     ? 'L\'offerta prende il numero e diventa la rev. 1: da qui non si modifica più (si potrà aprire una nuova revisione).'
     : `L'offerta diventa la rev. ${rev}, con lo stesso numero: da qui non si modifica più.`)
     + ' Subito dopo la pagina crea il PDF e il Word e li salva con l\'offerta.'
+    + (pd ? ' Poi aggiorna il deal in Pipedrive: prodotti, valore, PDF e una nota (la fase non cambia).' : '')
     + (prova ? ' È un\'offerta di prova: ha una numerazione a parte.' : ''),
   emetti_prima_salva: 'Salva le modifiche prima di emettere.',
   per_emettere: 'Per emettere manca: ',
@@ -220,6 +221,32 @@ Object.assign(window.TESTI.it, {
   copia_firmata: 'Copia firmata o ordine (facoltativa)', copia_aiuto: 'PDF, JPG o PNG, al massimo 15 MB.',
   salva_esito: 'Salva l\'esito', esito_salvato: 'Esito salvato.',
   firmata_ko: e => `Esito salvato, ma la copia firmata non è stata caricata (${e}). Riprova dalla scheda «Documenti».`,
+
+  // fase C: l'offerta va anche nel deal in Pipedrive
+  aggiorno_pipedrive: 'Aggiorno Pipedrive…', col_pipedrive: 'Pipedrive',
+  pd_ok: 'Pipedrive aggiornato: prodotti, valore, PDF e nota nel deal.',
+  pd_nota_ok: 'Nota aggiunta nel deal in Pipedrive.',
+  pd_ko: e => `Pipedrive non è stato aggiornato (${e}). Si riprova dal bottone nella scheda dell'offerta.`,
+  pd_valore_diverso: (pd, off) => `Pipedrive aggiornato, ma il valore del deal (${pd}) non è uguale al totale dell'offerta (${off}): controlla il deal.`,
+  pd_valore_diverso_breve: v => 'valore diverso: ' + v,
+  pd_spiega: 'All\'emissione l\'offerta va anche nel deal in Pipedrive: prodotti e sconto (quelli di prima restano nel registro), valore, PDF tra i file e una nota. La fase del deal non cambia.',
+  pd_non_previsto: 'Offerta di prova: non scrive in Pipedrive (lo fa solo sui deal di prova).',
+  pd_fatto: 'aggiornato', pd_superata: 'non scritta: c\'è una revisione più recente', pd_in_corso: 'Pipedrive si sta aggiornando…',
+  pd_da_aggiornare: 'Pipedrive da aggiornare', pd_non_riuscito: 'non riuscito', pd_errore_breve: e => e,
+  pd_aggiorna: 'Aggiorna Pipedrive', pd_serve_pdf: 'prima crea i documenti',
+  pd_nota_fatta: q => `Nota aggiunta nel deal in Pipedrive il ${q}.`,
+  pd_nota_da_scrivere: 'Nota in Pipedrive da scrivere', pd_scrivi_nota: 'Scrivi in Pipedrive',
+  err_pipedrive_non_previsto: 'Questa offerta di prova non scrive in Pipedrive.',
+  err_pipedrive_in_corso: 'Pipedrive si sta già aggiornando: riprova fra qualche minuto.',
+  err_pipedrive_gia_fatto: 'Pipedrive è già aggiornato.',
+  err_revisione_superata: 'C\'è una revisione più recente: si aggiorna quella.',
+  err_revisione_non_trovata: 'Revisione non trovata.', err_esito_mancante: 'Non c\'è un esito da scrivere.',
+  err_prodotto_pipedrive_mancante: 'Un articolo dell\'offerta non ha il prodotto collegato in Pipedrive. Avvisa Franco.',
+  err_voci_non_valide: 'Le voci dell\'offerta non si possono scrivere in Pipedrive (nessuna o più di 100).',
+  err_pdf_mancante: 'Manca il PDF: crea prima i documenti.',
+  err_pdf_non_scaricato: 'Il PDF non si legge dall\'archivio. Riprova fra poco.',
+  err_pipedrive_rifiuta: 'Pipedrive ha rifiutato i dati. Avvisa Franco.',
+  err_registro_non_riuscito: 'Pipedrive è aggiornato in parte, ma non riesco a segnarlo. Avvisa Franco.',
   err_file_grande: 'Il file supera i 15 MB.', err_file_tipo: 'Il file deve essere PDF, JPG o PNG.',
   err_file_stesso_tipo: t => `Scegli un file ${t.toUpperCase()}, come quello previsto.`,
   err_scegli_esito: 'Scegli l\'esito.', file_caricato: 'File caricato.',
@@ -426,10 +453,11 @@ Object.assign(window.TESTI.en, {
 
   da_approvare: 'To approve', oltre_validita: 'past validity',
   emetti: 'Issue', emetti_titolo: 'Issue the quote?',
-  emetti_testo: (rev, prova) => (rev === 1
+  emetti_testo: (rev, prova, pd) => (rev === 1
     ? 'The quote gets its number and becomes rev. 1: from then on it cannot be changed (a new revision can be opened).'
     : `The quote becomes rev. ${rev}, with the same number: from then on it cannot be changed.`)
     + ' Right after, the page creates the PDF and Word and saves them with the quote.'
+    + (pd ? ' Then it updates the Pipedrive deal: products, value, PDF and a note (the stage does not change).' : '')
     + (prova ? ' This is a test quote: it has separate numbering.' : ''),
   emetti_prima_salva: 'Save the changes before issuing.',
   per_emettere: 'To issue, missing: ',
@@ -472,6 +500,32 @@ Object.assign(window.TESTI.en, {
   copia_firmata: 'Signed copy or order (optional)', copia_aiuto: 'PDF, JPG or PNG, at most 15 MB.',
   salva_esito: 'Save the outcome', esito_salvato: 'Outcome saved.',
   firmata_ko: e => `Outcome saved, but the signed copy was not uploaded (${e}). Try again from the "Documents" card.`,
+
+  // phase C: the quote also goes into the Pipedrive deal
+  aggiorno_pipedrive: 'Updating Pipedrive…', col_pipedrive: 'Pipedrive',
+  pd_ok: 'Pipedrive updated: products, value, PDF and note in the deal.',
+  pd_nota_ok: 'Note added to the Pipedrive deal.',
+  pd_ko: e => `Pipedrive was not updated (${e}). Try again from the button in the quote card.`,
+  pd_valore_diverso: (pd, off) => `Pipedrive updated, but the deal value (${pd}) is not equal to the quote total (${off}): check the deal.`,
+  pd_valore_diverso_breve: v => 'different value: ' + v,
+  pd_spiega: 'When issued, the quote also goes into the Pipedrive deal: products and discount (the previous ones stay in the log), value, PDF among the files and a note. The deal stage does not change.',
+  pd_non_previsto: 'Test quote: it does not write to Pipedrive (only on test deals).',
+  pd_fatto: 'updated', pd_superata: 'not written: there is a newer revision', pd_in_corso: 'Pipedrive is being updated…',
+  pd_da_aggiornare: 'Pipedrive to update', pd_non_riuscito: 'failed', pd_errore_breve: e => e,
+  pd_aggiorna: 'Update Pipedrive', pd_serve_pdf: 'create the documents first',
+  pd_nota_fatta: q => `Note added to the Pipedrive deal on ${q}.`,
+  pd_nota_da_scrivere: 'Pipedrive note to write', pd_scrivi_nota: 'Write to Pipedrive',
+  err_pipedrive_non_previsto: 'This test quote does not write to Pipedrive.',
+  err_pipedrive_in_corso: 'Pipedrive is already being updated: try again in a few minutes.',
+  err_pipedrive_gia_fatto: 'Pipedrive is already up to date.',
+  err_revisione_superata: 'There is a newer revision: that one gets updated.',
+  err_revisione_non_trovata: 'Revision not found.', err_esito_mancante: 'There is no outcome to write.',
+  err_prodotto_pipedrive_mancante: 'An item of the quote has no linked product in Pipedrive. Tell Franco.',
+  err_voci_non_valide: 'The quote items cannot be written to Pipedrive (none or more than 100).',
+  err_pdf_mancante: 'The PDF is missing: create the documents first.',
+  err_pdf_non_scaricato: 'The PDF cannot be read from the archive. Try again shortly.',
+  err_pipedrive_rifiuta: 'Pipedrive refused the data. Tell Franco.',
+  err_registro_non_riuscito: 'Pipedrive is partly updated, but I cannot record it. Tell Franco.',
   err_file_grande: 'The file is larger than 15 MB.', err_file_tipo: 'The file must be PDF, JPG or PNG.',
   err_file_stesso_tipo: t => `Choose a ${t.toUpperCase()} file, as expected.`,
   err_scegli_esito: 'Choose the outcome.', file_caricato: 'File uploaded.',
