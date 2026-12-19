@@ -235,7 +235,6 @@
         if (prop.verifica) note.push(el('span', { class: 'stato ' + (prop.verifica === 'verificata_vies' ? 'approvata'
           : prop.verifica === 'non_valida_vies' ? 'rifiutata' : 'annullata'), text: T.vies[prop.verifica] || prop.verifica }));
         if (prop.vies && prop.vies.nome) note.push(el('span', { class: 'sotto', text: T.vies_nome(prop.vies.nome) }));
-        if (!uguale) note.push(el('span', { class: 'sotto', text: T.iva_avviso }));
       }
       return el('tr', { class: sovrascrive || (c === 'ragione_sociale' && valore && !uguale) ? 'arancio' : '' },
         el('th', { scope: 'row', text: T.campi[c] }),
