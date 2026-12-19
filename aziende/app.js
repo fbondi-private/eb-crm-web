@@ -145,7 +145,8 @@
     const mio = ++giro;
     $('app').replaceChildren(el('p', { class: 'vuoto', text: '…' }));
     try {
-      const d = await rpc('aziende_elenco', { p_stato: stato });
+      // tutte le schede insieme (pochi dati in più): la ricerca per nome guarda in tutte, le schede filtrano qui
+      const d = await rpc('aziende_elenco', { p_stato: null });
       if (mio !== giro) return;
       dati = d;
       mostrate = PAGINA;
@@ -178,10 +179,12 @@
 
   function disegnaSchede() {
     const f = filtro.trim().toLowerCase();
-    const tutte = (dati.aziende || []).filter(a => !f || nomeAzienda(a).toLowerCase().includes(f)
-      || String(a.org_id) === f || ((a.proposta && a.proposta.ragione_sociale && a.proposta.ragione_sociale.valore) || '').toLowerCase().includes(f));
+    // senza testo: le aziende della scheda aperta; con un testo: quelle di tutte le schede (Franco, 19/12)
+    const tutte = (dati.aziende || []).filter(a => SCHEDE.includes(a.stato) && (f ? (nomeAzienda(a).toLowerCase().includes(f)
+      || String(a.org_id) === f || ((a.proposta && a.proposta.ragione_sociale && a.proposta.ragione_sociale.valore) || '').toLowerCase().includes(f))
+      : a.stato === stato));
     const box = $('schede');
-    if (!tutte.length) { box.replaceChildren(el('p', { class: 'vuoto', text: T.nessuna })); return; }
+    if (!tutte.length) { box.replaceChildren(el('p', { class: 'vuoto', text: f ? T.nessuna_ricerca : T.nessuna })); return; }
     box.replaceChildren(...tutte.slice(0, mostrate).map(scheda));
     if (tutte.length > mostrate) {
       box.append(el('button', { class: 'btn', type: 'button', text: T.mostra_altre(Math.min(PAGINA, tutte.length - mostrate)),
@@ -199,7 +202,8 @@
         el('span', { class: 'sotto' }, '#' + a.org_id,
           p.certezza ? el('span', { class: 'stato ' + (p.certezza === 'alta' ? 'approvata' : p.certezza === 'media' ? 'richiesta' : 'rifiutata'),
             text: T.certezza[p.certezza] }) : null,
-          a.costo_usd ? el('span', { text: '$ ' + Number(a.costo_usd).toFixed(2) }) : null)),
+          a.costo_usd ? el('span', { text: '$ ' + Number(a.costo_usd).toFixed(2) }) : null,
+          filtro.trim() ? el('span', { class: 'stato', text: T.stati[a.stato] || a.stato }) : null)),
       el('a', { href: pd, target: '_blank', rel: 'noopener noreferrer', text: T.apri_pd }));
     const card = el('section', { class: 'card az', 'data-org': a.org_id }, testa);
 

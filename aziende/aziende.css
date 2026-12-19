@@ -7,7 +7,7 @@
 .dialogo .azioni-modulo{justify-content:flex-end; margin-top:4px}
 .centro, td.centro, th.centro{text-align:center}
 .filtro-testo{font:inherit; font-size:14px; color:var(--ink); background:var(--surface); border:1px solid var(--line);
-  border-radius:7px; padding:7px 10px; min-width:260px}
+  border-radius:7px; padding:7px 10px; min-width:360px}
 .az-testa{display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin:0 0 8px}
 .az-testa h2{margin:0 0 2px}
 .az-testa .sotto{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
