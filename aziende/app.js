@@ -226,7 +226,10 @@
       const sovrascrive = valore && ora && !uguale;
       let segno = null;
       if (valore && !uguale) {
-        const predefinito = !ora && c !== 'ragione_sociale' && c !== 'partita_iva' && p.stessa_azienda !== false && p.certezza !== 'bassa';
+        // spunta già messa sui campi vuoti in Pipedrive; mai sulla ragione sociale; la partita IVA solo se VIES la conferma
+        // valida (decisione di Franco del 19/12)
+        const predefinito = !ora && c !== 'ragione_sociale' && (c !== 'partita_iva' || (prop && prop.verifica === 'verificata_vies'))
+          && p.stessa_azienda !== false && p.certezza !== 'bassa';
         spunte[c] = el('input', { type: 'checkbox', checked: predefinito, disabled: a.in_corso,
           'aria-label': T.col_scrivi + ' ' + T.campi[c] });
         segno = spunte[c];
