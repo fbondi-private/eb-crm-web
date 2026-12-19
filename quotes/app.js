@@ -697,12 +697,14 @@
       bozza && o.revisione > 0 ? el('p', { class: 'gia-fatte', text: T.revisione_aperta(o.revisione + 1) }) : null,
       bozza ? null : schedaEsito(o, mio),
       bozza || !ultima ? null : schedaDocumenti(o, mio),
+      bozza || !ultima ? null : schedaLink(o, mio),
       bozza ? b.dati.nodo : schedaLettura(o),
       schedaDeal(o, o.deal || {}),
       bozza ? b.progetto.nodo : schedaProgettoLettura(o),
       bozza ? b.righe.nodo : schedaRighe(o),
       bozza ? b.approvazione : null,
       bozza && ultima ? schedaDocumenti(o, mio) : null,
+      bozza && ultima ? schedaLink(o, mio) : null,
       el('p', { class: 'conta-righe', text: T.storia(dataOra(o.creata_il), nomeCognome(o.creata_da) || '—', dataOra(o.aggiornata_il)) }),
       bozza ? b.barra : null);
   }
@@ -1688,6 +1690,55 @@
         el('thead', null, el('tr', null, [T.col_rev, T.col_emessa, T.col_totale, T.col_pdf, T.col_word, T.col_firmata, conPd ? T.col_pipedrive : null, '']
           .filter(h => h !== null).map((h, i) => el('th', { class: i === 2 ? 'num' : null, text: h })))),
         el('tbody', null, revs.map(riga)))));
+  }
+
+  // crm_11: il link all'offerta per il cliente. Il CRM non conosce il link (ne tiene solo l'impronta): lo mostra
+  // solo appena creato; per il resto sta nel campo «Proposal Link» del deal. Rifare e spegnere passano da
+  // crm-pipedrive-scrivi, che aggiorna anche il campo del deal.
+  function schedaLink(o, mio) {
+    if (!o.pipedrive_previsto || !(o.revisione > 0)) return null;
+    const corpo = el('div', null, el('p', { class: 'spiega', text: T.link_carico }));
+    const card = el('div', { class: 'card' }, el('h2', { text: T.link_titolo }), el('p', { class: 'spiega', text: T.link_spiega }), corpo);
+    function disegna(s, url) {
+      if (mio !== giro || !s) return;
+      const mai = !s.esiste && !s.ultimo_spento_il;   // offerta senza link (per esempio emessa prima di crm_11)
+      const pezzi = [
+        el('p', null, el('span', { class: 'chip ' + (s.attivo ? 'ok' : mai ? 'info' : 'neg'), text: s.attivo ? T.link_attivo : mai ? T.link_nessuno : T.link_spento }), ' ',
+          s.attivo ? T.link_valido_fino(data(s.valido_fino))
+            : !s.puo_crearlo ? (s.valido_fino ? T.link_oltre_validita : T.link_offerta_chiusa)
+            : mai ? T.link_nessuno_spiega : T.link_spento_spiega),
+        s.esiste ? el('p', { class: 'aiuto', text: s.aperture ? T.link_aperture(s.aperture, dataOra(s.prima_apertura), dataOra(s.ultima_apertura)) : T.link_mai_aperto }) : null,
+        url ? el('p', null, T.link_nuovo + ' ', el('code', { text: url }), ' ', el('button', { class: 'btn link', type: 'button', text: T.link_copia,
+          onclick: () => navigator.clipboard.writeText(url).then(() => avviso(T.link_copiato), () => avviso(T.link_copia_ko, true)) })) : null,
+      ];
+      const bottoni = [
+        s.puo_crearlo ? el('button', { class: 'btn piccolo', type: 'button', text: s.esiste ? T.link_rifai : T.link_crea, onclick: ev => fai('link_rifai', ev.target, !s.esiste) }) : null,
+        s.esiste ? el('button', { class: 'btn piccolo neg', type: 'button', text: T.link_spegni, onclick: ev => fai('link_spegni', ev.target) }) : null,
+      ].filter(Boolean);
+      if (bottoni.length) pezzi.push(el('div', { class: 'azioni' }, ...bottoni));
+      corpo.replaceChildren(...pezzi.filter(Boolean));
+    }
+    async function fai(azione, bottone, crea) {
+      const rifai = azione === 'link_rifai';
+      // creare il primo link non spegne niente: nessuna conferma
+      if (!crea && !await conferma(rifai ? T.link_rifai_titolo : T.link_spegni_titolo, rifai ? T.link_rifai_testo : T.link_spegni_testo,
+        rifai ? T.link_rifai : T.link_spegni, rifai ? 'primary' : 'neg')) return;
+      bottone.disabled = true;
+      try {
+        const x = await pipedrive({ azione, offerta_id: o.id }, 'crm-pipedrive-scrivi');
+        avviso(crea ? T.link_creato : rifai ? T.link_rifatto : T.link_spento_ok);
+        disegna(x && x.link, rifai && x ? x.url : null);
+      } catch (e) {
+        avviso(T.link_ko(senzaPunto(testoErrore(e))), true);
+        carica();
+      }
+    }
+    function carica() {
+      rpc('offerta_link', { p_id: o.id }).then(s => disegna(s, null),
+        e => { if (mio === giro) corpo.replaceChildren(el('p', { class: 'msg err', text: testoErrore(e) })); });
+    }
+    carica();
+    return card;
   }
 
   // Approvazione delle condizioni particolari: il commerciale chiede, chi può approvare approva o respinge.
