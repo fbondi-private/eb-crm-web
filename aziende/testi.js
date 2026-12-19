@@ -30,6 +30,11 @@ Object.assign(window.TESTI.it, {
   conf_testo: (nome, campi, sovr) => 'Azienda «' + nome + '»: si scrivono ' + campi + '.'
     + (sovr ? ' Sostituisce valori già presenti: ' + sovr + '.' : ''),
   conf_si: 'Scrivi in Pipedrive',
+  nota_casella: 'Aggiungi la nota in Pipedrive',
+  conf_nota: ' Si aggiunge anche una nota sull\'azienda con i dati scritti e le fonti.',
+  nota_ok: 'Nota aggiunta in Pipedrive.',
+  nota_ko: 'I campi sono scritti, ma la nota non è stata aggiunta in Pipedrive: aggiungila a mano se serve.',
+  storia_nota_ok: 'Con nota.', storia_nota_ko: 'Nota non aggiunta.',
   scarta_titolo: 'Scartare la proposta?', scarta_testo: n => 'In Pipedrive non cambia niente per «' + n + '». Potrai riaprirla.',
   fatto: n => 'Scritto in Pipedrive: ' + n + '.',
   diversi: c => 'Attenzione: Pipedrive ha salvato un valore diverso per ' + c + '. Controlla in Pipedrive.',
@@ -85,6 +90,11 @@ Object.assign(window.TESTI.en, {
   conf_testo: (nome, campi, sovr) => 'Company «' + nome + '»: writing ' + campi + '.'
     + (sovr ? ' Replaces existing values: ' + sovr + '.' : ''),
   conf_si: 'Write to Pipedrive',
+  nota_casella: 'Add the note in Pipedrive',
+  conf_nota: ' A note with the written data and the sources is also added to the company.',
+  nota_ok: 'Note added in Pipedrive.',
+  nota_ko: 'The fields are written, but the note was not added in Pipedrive: add it by hand if needed.',
+  storia_nota_ok: 'With note.', storia_nota_ko: 'Note not added.',
   scarta_titolo: 'Discard the proposal?', scarta_testo: n => 'Nothing changes in Pipedrive for «' + n + '». You can reopen it.',
   fatto: n => 'Written to Pipedrive: ' + n + '.',
   diversi: c => 'Warning: Pipedrive saved a different value for ' + c + '. Check it in Pipedrive.',

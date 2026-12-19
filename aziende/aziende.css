@@ -16,6 +16,8 @@
 .az-allarme{background:var(--neg-soft); color:var(--neg); border-radius:7px; padding:6px 10px; font-size:13px; margin:0 0 10px}
 .az-fatto{background:var(--pos-soft); color:var(--pos); border-radius:7px; padding:6px 10px; font-size:13px; margin:8px 0 0}
 .az-esito{font-size:13px; margin:0}
+.az-spunta-nota{display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--ink-2); cursor:pointer}
+.az-spunta-nota input{width:16px; height:16px; margin:0; cursor:pointer}
 .az-esito.err{color:var(--neg)}
 .az-tab th[scope="row"]{text-transform:none; letter-spacing:0; font-size:13px; color:var(--ink-2); width:130px; border-bottom:1px solid var(--line-soft)}
 .az-tab td{word-break:break-word}

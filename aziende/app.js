@@ -249,7 +249,8 @@
 
     // già scritto in Pipedrive: cosa e quando
     for (const s of (a.scelti || []).filter(x => x && !x.errore && Array.isArray(x.campi))) {
-      card.append(el('p', { class: 'az-fatto', text: T.applicati(s.campi.map(c => T.campi[c] || c).join(', '), quando(s.il)) }));
+      const nota = s.nota ? ' ' + (s.nota.errore ? T.storia_nota_ko : T.storia_nota_ok) : '';
+      card.append(el('p', { class: 'az-fatto', text: T.applicati(s.campi.map(c => T.campi[c] || c).join(', '), quando(s.il)) + nota }));
     }
     card.append(azioni(a, card, spunte));
     return card;
@@ -261,18 +262,25 @@
     const esito = el('p', { class: 'az-esito', role: 'status' });
     const blocca = si => box.querySelectorAll('button').forEach(b => { b.disabled = si; });
     if (spunte && Object.keys(spunte).length && (a.stato === 'da_rivedere' || a.stato === 'applicata')) {
+      // la nota della ricerca in Pipedrive: spunta già messa (decisione di Franco del 19/12)
+      const conNota = el('input', { type: 'checkbox', checked: true });
+      box.append(el('label', { class: 'az-spunta-nota' }, conNota, el('span', { text: T.nota_casella })));
       box.append(el('button', { class: 'btn primary', type: 'button', text: T.applica, onclick: async () => {
         const campi = CAMPI.filter(c => spunte[c] && spunte[c].checked);
         if (!campi.length) { avviso(T.nessun_campo, true); return; }
         const at = a.attuale || {};
         const sovr = campi.filter(c => (c === 'ragione_sociale' ? at.nome : at[c])).map(c => T.campi[c]).join(', ');
-        if (!await conferma(T.conf_titolo, T.conf_testo(nomeAzienda(a), campi.map(c => T.campi[c]).join(', '), sovr), T.conf_si)) return;
+        const nota = conNota.checked;
+        if (!await conferma(T.conf_titolo, T.conf_testo(nomeAzienda(a), campi.map(c => T.campi[c]).join(', '), sovr)
+          + (nota ? T.conf_nota : ''), T.conf_si)) return;
         blocca(true);
         try {
-          const r = await funzione({ azione: 'applica', org_id: a.org_id, campi });
+          const r = await funzione({ azione: 'applica', org_id: a.org_id, campi, nota });
           const nomi = (r.campi || campi).map(c => T.campi[c] || c).join(', ');
-          card.replaceChildren(card.firstChild, el('p', { class: 'az-fatto', text: T.fatto(nomi) }));
+          const notaOk = r.nota && !r.nota.errore;
+          card.replaceChildren(card.firstChild, el('p', { class: 'az-fatto', text: T.fatto(nomi) + (notaOk ? ' ' + T.nota_ok : '') }));
           if (r.diversi && r.diversi.length) card.append(el('p', { class: 'az-allarme', text: T.diversi(r.diversi.map(c => T.campi[c] || c).join(', ')) }));
+          if (r.nota && r.nota.errore) card.append(el('p', { class: 'az-allarme', text: T.nota_ko }));
           conta(a.stato, 'applicata');
           togli(a);
           avviso(T.fatto(nomi));
