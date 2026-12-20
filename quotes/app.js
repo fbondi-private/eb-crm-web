@@ -837,6 +837,8 @@
     const progetto = editorProgetto(o);
     const righe = editorRighe(o, { societa: () => dati.valori().societa_id, lingua: () => dati.valori().lingua,
       valuta: () => dati.valori().valuta });
+    const ai = pannelloAI(o, mio, dati, progetto, righe);
+    progetto.nodo.insertBefore(ai.nodo, progetto.nodo.querySelector('.modulo'));
     const msg = el('p', { class: 'msg', role: 'status' });
     const stato = el('span', { class: 'non-salvate' });
     const bSalva = el('button', { class: 'btn primary', type: 'button', text: T.salva_modifiche });
@@ -964,6 +966,8 @@
     function controlla() { return validitaOk() ? [] : [T.err_validita_non_valida]; }
     scelta.suCambio(avvisa);
     [titolo, validita, ...cli.input].forEach(i => i.addEventListener('input', avvisa));
+    titolo.addEventListener('input', () => segnaSegnaposto(titolo));
+    segnaSegnaposto(titolo);
     validita.addEventListener('input', () => validita.classList.toggle('errato', !validitaOk()));
 
     const nodo = el('div', { class: 'card' },
@@ -978,7 +982,8 @@
       el('div', { class: 'modulo' },
         campo(T.titolo_offerta, titolo, null, 'largo'),
         campo(T.validita, validita, T.validita_aiuto)));
-    return { nodo, valori, cambiati, controlla, suModifica: f => ascolti.push(f), suCambioSocieta: f => scelta.suCambio(f) };
+    const testoTitolo = { leggi: () => titolo.value, imposta: v => { titolo.value = v; segnaSegnaposto(titolo); avvisa(); } };
+    return { nodo, valori, cambiati, controlla, suModifica: f => ascolti.push(f), suCambioSocieta: f => scelta.suCambio(f), titolo: testoTitolo };
   }
 
   // Testi della sezione «Il progetto». Le clausole già scelte (testi.condizioni) restano come sono.
@@ -988,7 +993,8 @@
     const avvisa = () => ascolti.forEach(f => f());
     const area = (valore, max, righe) => {
       const x = el('textarea', { rows: righe, maxlength: max, value: valore || '' });
-      x.addEventListener('input', () => { aggiorna(); avvisa(); });
+      x.addEventListener('input', () => { segnaSegnaposto(x); aggiorna(); avvisa(); });
+      segnaSegnaposto(x);
       return x;
     };
     const paragrafo = area(t.paragrafo, 5000, 4);
@@ -1036,10 +1042,112 @@
         campo(T.testo_libero, libero, T.testo_libero_aiuto, 'largo'),
         campo(T.pagamento, pagamento, T.pagamento_aiuto, 'largo'),
         campo(T.condizioni, condizioni, T.condizioni_aiuto, 'largo')));
+    const scrivi = (x, v) => { x.value = v; segnaSegnaposto(x); aggiorna(); avvisa(); };
     return {
       nodo, valori, controlla: errori, suModifica: f => ascolti.push(f),
       cambiati: () => (JSON.stringify(valori()) !== iniziali ? { testi: valori() } : {}),
+      paragrafo: { leggi: () => paragrafo.value, imposta: v => scrivi(paragrafo, v) },
+      punti: { leggi: () => punti.value, imposta: v => scrivi(punti, v) },
     };
+  }
+
+  // «[da completare: …]» lasciato dall'AI (o scritto a mano): il campo si colora, ed «Emetti» si ferma (crm_12)
+  const SEGNAPOSTO = /\[\s*(da completare|to be completed)/i;
+  function segnaSegnaposto(x) { x.classList.toggle('da-completare', SEGNAPOSTO.test(x.value)); }
+  const haSegnaposto = o => SEGNAPOSTO.test(o.titolo || '') || SEGNAPOSTO.test(JSON.stringify(o.testi || {}));
+
+  // Riquadro «Scrivi con l'AI» nella sezione «Il progetto» (crm_12, PROPOSTA-BOZZA-AI.md).
+  // L'AI legge il brief, le voci salvate e, con la spunta, email e note del deal; propone titolo, descrizione e
+  // «cosa comprende». I testi vanno nei campi solo con «Usa», e si salvano solo con «Salva le modifiche».
+  function pannelloAI(o, mio, dati, progetto, righe) {
+    const brief = el('textarea', { rows: 5, maxlength: 20000, placeholder: T.ai_brief_esempio });
+    const spunta = el('input', { type: 'checkbox' });
+    const conDeal = Number(o.deal_id) > 0;
+    const msg = el('p', { class: 'msg', role: 'status' });
+    const esito = el('div', { class: 'ai-esito' });
+    const bScrivi = el('button', { class: 'btn primary', type: 'button', text: T.ai_scrivi_bozza });
+    const box = el('div', { class: 'ai-box', hidden: true },
+      campo(T.ai_brief, brief, T.ai_brief_aiuto, 'largo'),
+      conDeal ? el('label', { class: 'spunta' }, spunta, ' ', T.ai_usa_email) : null,
+      conDeal ? el('p', { class: 'aiuto', text: T.ai_usa_email_aiuto }) : null,
+      el('div', { class: 'ai-azioni' }, bScrivi, msg),
+      esito);
+    const bApri = el('button', { class: 'btn', type: 'button', text: T.ai_apri, onclick: () => {
+      box.hidden = !box.hidden;
+      bApri.textContent = box.hidden ? T.ai_apri : T.ai_chiudi;
+      if (!box.hidden) brief.focus();
+    } });
+    const nodo = el('div', { class: 'ai-pannello' }, bApri, box);
+
+    let prima = null;   // i testi di prima del primo «Usa», per «Annulla»
+    const campi = {
+      titolo: dati.titolo,
+      paragrafo: progetto.paragrafo,
+      punti: progetto.punti,
+    };
+    function usa(chiave, valore) {
+      if (!prima) prima = { titolo: campi.titolo.leggi(), paragrafo: campi.paragrafo.leggi(), punti: campi.punti.leggi() };
+      campi[chiave].imposta(valore);
+    }
+
+    function mostra(r) {
+      const p = r.proposta, f = r.fonti || {};
+      prima = null;
+      const testoPunti = (p.punti || []).join('\n');
+      const proposte = [
+        ['titolo', T.titolo_offerta, p.titolo, el('p', { class: 'ai-testo', text: p.titolo })],
+        ['paragrafo', T.paragrafo, p.paragrafo, el('p', { class: 'ai-testo', text: p.paragrafo })],
+        ['punti', T.punti, testoPunti, el('ul', { class: 'ai-testo' }, (p.punti || []).map(x => el('li', { text: x })))],
+      ].filter(([, , v]) => v);
+      const bAnnulla = el('button', { class: 'btn link', type: 'button', text: T.ai_annulla, disabled: true });
+      const bTutto = el('button', { class: 'btn', type: 'button', text: T.ai_usa_tutto });
+      const bottoni = [];
+      const blocchi = proposte.map(([k, etichetta, valore, vista]) => {
+        const b = el('button', { class: 'btn', type: 'button', text: T.ai_usa });
+        b.addEventListener('click', () => { usa(k, valore); b.disabled = true; b.textContent = T.ai_usato; bAnnulla.disabled = false; });
+        bottoni.push(b);
+        return el('div', { class: 'ai-proposta' + (SEGNAPOSTO.test(valore) ? ' da-completare' : '') },
+          el('div', { class: 'ai-proposta-testa' }, el('strong', { text: etichetta }), b), vista);
+      });
+      bTutto.addEventListener('click', () => { bottoni.forEach(b => { if (!b.disabled) b.click(); }); bTutto.disabled = true; });
+      bAnnulla.addEventListener('click', () => {
+        if (!prima) return;
+        for (const k of Object.keys(campi)) campi[k].imposta(prima[k]);
+        prima = null;
+        bottoni.forEach(b => { b.disabled = false; b.textContent = T.ai_usa; });
+        bTutto.disabled = false; bAnnulla.disabled = true;
+      });
+      const fonti = [f.brief ? T.ai_fonte_brief : null,
+        f.email && !f.email_errore ? T.ai_fonte_email(Number(f.email_lette) || 0, Number(f.note_lette) || 0) : null].filter(Boolean).join(' · ');
+      metti(esito,
+        el('p', { class: 'aiuto' }, T.ai_letti + fonti + (r.costo_usd !== undefined ? ' · ' + T.ai_costo(Number(r.costo_usd)) : '')),
+        f.email_errore ? el('p', { class: 'msg err', text: T.ai_email_non_lette }) : null,
+        p.da_controllare ? el('p', { class: 'ai-nota' }, el('strong', { text: T.ai_da_controllare }), ' ', p.da_controllare) : null,
+        blocchi,
+        el('div', { class: 'ai-azioni' }, bTutto, bAnnulla),
+        el('p', { class: 'aiuto', text: T.ai_poi_salva }));
+    }
+
+    bScrivi.addEventListener('click', async () => {
+      const testo = brief.value.trim(), email = conDeal && spunta.checked;
+      if (!testo && !email) { msg.className = 'msg err'; msg.textContent = T.err_brief_mancante; return; }
+      const avvisoVoci = Object.keys(righe.cambiati()).length ? T.ai_voci_non_salvate : '';
+      bScrivi.disabled = true; brief.disabled = true; spunta.disabled = true;
+      msg.className = 'msg'; msg.textContent = T.ai_scrivo + (avvisoVoci ? ' ' + avvisoVoci : '');
+      try {
+        const r = await pipedrive({ offerta_id: o.id, brief: testo, email, pagina: lingua }, 'crm-offerta-bozza');
+        if (mio !== giro) return;
+        if (!r || !r.proposta) throw new Errore('nessuna_proposta');
+        msg.textContent = avvisoVoci;
+        mostra(r);
+      } catch (err) {
+        if (mio !== giro) return;
+        msg.className = 'msg err'; msg.textContent = testoErrore(err);
+      } finally {
+        if (mio === giro) { bScrivi.disabled = false; brief.disabled = false; spunta.disabled = false; bScrivi.textContent = T.ai_scrivi_ancora; }
+      }
+    });
+    return { nodo };
   }
 
   // Voci di costo. Gli articoli vengono dal listino; con «✎» si cambiano nome, descrizione e prezzo di una voce
@@ -1480,6 +1588,7 @@
     if (!pulito(o.titolo || '')) m.push(T.manca_titolo);
     if (!(o.cliente || {}).nome) m.push(T.manca_cliente);
     if (!(o.testi || {}).pagamento) m.push(T.manca_pagamento);
+    if (haSegnaposto(o)) m.push(T.manca_completare);
     if (!s || !(s.termini || []).includes(o.lingua)) m.push(T.manca_tc);
     if (a.serve && !a.valida && !io.puo_approvare) m.push(T.manca_approvazione);
     if (!o.prova && oggiRoma() < '2027-01-01') m.push(T.manca_2027);

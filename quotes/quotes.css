@@ -230,3 +230,21 @@ table.documenti td .btn.link{padding:0}
   animation:gira .9s linear infinite}
 @keyframes gira{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion: reduce){.rotella{animation-duration:3s}}
+
+/* crm_12: «Scrivi con l'AI» nella sezione «Il progetto», e i «[da completare: …]» colorati */
+.ai-pannello{margin:0 0 16px}
+.ai-box{margin-top:10px; background:var(--accent-soft); border:1px solid var(--line); border-radius:10px; padding:14px}
+.ai-box textarea{width:100%}
+.ai-box .spunta{display:flex; align-items:center; gap:6px; font-size:14px; margin:8px 0 2px}
+.ai-box .aiuto{display:block; margin:2px 0 8px; font-size:12.5px; color:var(--muted)}
+.ai-azioni{display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:8px 0}
+.ai-azioni .msg{margin:0}
+.ai-esito:empty{display:none}
+.ai-esito{margin-top:6px}
+.ai-proposta{background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:8px 0}
+.ai-proposta-testa{display:flex; align-items:center; justify-content:space-between; gap:10px}
+.ai-testo{margin:6px 0 0; font-size:14px; white-space:pre-wrap}
+ul.ai-testo{padding-left:20px; white-space:normal}
+.ai-nota{background:var(--warn-soft); color:var(--warn); border-radius:8px; padding:8px 10px; font-size:13.5px; margin:8px 0}
+.ai-proposta.da-completare{border-color:var(--warn)}
+input.da-completare, textarea.da-completare{border-color:var(--warn); background:var(--warn-soft)}
