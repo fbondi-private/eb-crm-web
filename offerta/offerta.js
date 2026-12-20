@@ -18,6 +18,7 @@
       non_trovata: 'Link non valido. Controlla di aver aperto il link completo dall\'email ricevuta.',
       troppe: 'Troppi tentativi in poco tempo: riprova tra qualche minuto.',
       errore: 'Non è stato possibile aprire l\'offerta. Riprova tra poco.',
+      interno: 'Sei collegato al CRM: questa apertura non viene contata e non scrive la nota nel deal. Il cliente vede la stessa pagina, senza questo avviso.',
     },
     en: {
       offerta: 'Quote', revisione: (n) => 'revision ' + n, data: 'Date', valida: 'Valid until', da: 'From',
@@ -29,6 +30,7 @@
       non_trovata: 'Invalid link. Please make sure you opened the full link from the email you received.',
       troppe: 'Too many attempts in a short time: please try again in a few minutes.',
       errore: 'The quote could not be opened. Please try again shortly.',
+      interno: 'You are signed in to the CRM: this visit is not counted and adds no note to the deal. The client sees the same page, without this notice.',
     },
   };
 
@@ -64,10 +66,40 @@
   const codice = decodeURIComponent((location.hash || '').replace(/^#/, '')).trim();
   let presoIl = 0, pdf = null;
 
+  // crm_11b: chi lavora nel CRM e apre il link nello stesso browser non conta come cliente. Se qui c'è un accesso al
+  // CRM (la stessa chiave che usa Quotes, sullo stesso sito), si carica la libreria di Supabase solo per leggerlo, e
+  // rinnovarlo se è scaduto, e lo si manda alla funzione, che lo controlla. Per il cliente non cambia nulla: niente
+  // accesso, niente libreria. Se non si riesce entro 4 secondi, l'apertura conta come del cliente.
+  const CHIAVE_ACCESSO = 'sb-' + new URL(C.SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
+  let accesso = null;
+  function libreria() {
+    return new Promise((ok, ko) => {
+      if (window.supabase) return ok();
+      const s = document.createElement('script');
+      s.src = '../comune/vendor/supabase-2.117.1.js'; s.onload = ok; s.onerror = ko;
+      document.head.append(s);
+    });
+  }
+  async function leggiAccesso() {
+    try { if (!localStorage.getItem(CHIAVE_ACCESSO)) return null; } catch (e) { return null; }
+    await libreria();
+    const sb = window.supabase.createClient(C.SUPABASE_URL, C.PUBLISHABLE_KEY, {
+      auth: { persistSession: true, autoRefreshToken: false, detectSessionInUrl: false, flowType: 'implicit' },
+    });
+    const { data } = await sb.auth.getSession();
+    return data && data.session ? data.session.access_token : null;
+  }
+  function accessoCrm() {
+    if (!accesso) accesso = Promise.race([leggiAccesso().catch(() => null), new Promise((r) => setTimeout(() => r(null), 4000))]);
+    return accesso;
+  }
+
   async function chiedi() {
+    const t = await accessoCrm();
+    const headers = { 'Content-Type': 'application/json', 'apikey': C.PUBLISHABLE_KEY };
+    if (t) headers.Authorization = 'Bearer ' + t;
     const r = await fetch(URL_FUNZIONE, {
-      method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
-      headers: { 'Content-Type': 'application/json', 'apikey': C.PUBLISHABLE_KEY },
+      method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer', headers,
       body: JSON.stringify({ codice }),
     });
     if (r.status === 429) return { stato: 'troppe' };
@@ -98,6 +130,7 @@
       T.referente + ': ', el('strong', { text: nomeCompleto(c) }), c.qualifica ? ', ' + c.qualifica : '',
       email(c) ? el('br') : null, email(c) ? T.domande + ' ' : '', email(c)) : null;
     metti(
+      d.interno ? el('p', { class: 'avviso interno', text: T.interno }) : null,
       el('h1', { text: titolo }),
       el('p', { class: 'codice', text: T.offerta + ' ' + d.codice + ' · ' + T.revisione(d.revisione) }),
       d.accettata ? el('p', { class: 'avviso ok', text: T.accettata }) : null,
