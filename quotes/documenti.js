@@ -118,7 +118,7 @@
       return m ? [m[1].trim(), m[2].trim()] : ['', String(p)];
     });
     const t = d.totali || {};
-    const finale = o.cliente_finale || D.nonAppl;
+    const finale = String(o.cliente_finale || '').trim() || D.nonAppl;
     const tc = d.termini || {};
     return {
       l, D, val, nf, sd: n => soldi(n, val, l), giorno: iso => giorno(iso, l),
@@ -137,7 +137,8 @@
       ivaNota: val === 'USD' && D.ivaNotaUsd ? D.ivaNotaUsd : D.ivaNota,
       valutaTxt: (D.valuta || {})[val] || '',
       tc: { intro: tc.intro || [], articoli: tc.articoli || [], appr: tc.approvazione_specifica || null },
-      riempi: s => String(s).replace(/\{\{CLIENTE_FINALE\}\}/g, finale),
+      // se il nome finisce già con un punto («Inc.», «S.p.A.») non si aggiunge quello della frase
+      riempi: s => String(s).replace(/\{\{CLIENTE_FINALE\}\}(\.?)/g, (_, punto) => finale + (finale.endsWith('.') ? '' : punto)),
       tcPt: TC_PT[l],
       // il nome dei file scaricati: «SA-2027-0001-rev1»
       nomeFile: `${d.codice}-rev${d.revisione}`,
