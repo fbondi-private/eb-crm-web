@@ -1591,7 +1591,6 @@
     if (haSegnaposto(o)) m.push(T.manca_completare);
     if (!s || !(s.termini || []).includes(o.lingua)) m.push(T.manca_tc);
     if (a.serve && !a.valida && !io.puo_approvare) m.push(T.manca_approvazione);
-    if (!o.prova && oggiRoma() < '2027-01-01') m.push(T.manca_2027);
     return m;
   }
 
