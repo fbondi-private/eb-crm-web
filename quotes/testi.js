@@ -697,5 +697,6 @@ window.TESTI_DOC = {
     // PDF and Word only
     doc: 'Proposal', cli: 'Customer', rev: 'Revision', vf: 'Proposal valid until', pivaEt: 'VAT', prova: 'TEST', provaAvviso: 'Test proposal · not valid',
     ivaNota: 'Excluding VAT, applied at the statutory rates', ivaNotaUsd: 'Excluding sales tax, applied as required by law',
+    ivaNotaUsdUk: 'Excluding VAT and any other applicable taxes',
   },
 };

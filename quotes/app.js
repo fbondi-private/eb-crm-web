@@ -1374,6 +1374,7 @@
     const selFam = el('select', { class: 'filtro', 'aria-label': T.famiglia });
     const selMar = el('select', { class: 'filtro', 'aria-label': T.marchio });
     const boxRis = el('div', { class: 'listino-ris' });
+    let marcaPredefinita = '';
     function opzioniFiltri() {
       const fam = new Map(), mar = new Set();
       for (const a of LISTINO_ORDINE) {
@@ -1385,7 +1386,11 @@
       metti(selFam, el('option', { value: '', text: T.tutte_famiglie }), [...fam].map(([c, n]) => el('option', { value: c, text: n })));
       metti(selMar, el('option', { value: '', text: T.tutti_marchi }), [...mar].map(x => el('option', { value: x, text: x })));
       selFam.value = fam.has(f) ? f : '';
-      selMar.value = mar.has(m) ? m : '';
+      // Eduversal vende Shocklogic: il filtro parte su quel marchio (si può cambiare); si reimposta solo se cambia la società
+      const pred = ctx.societa() === 'EDU' && mar.has('Shocklogic') ? 'Shocklogic' : '';
+      const scelto = pred !== marcaPredefinita ? pred : m;
+      marcaPredefinita = pred;
+      selMar.value = mar.has(scelto) ? scelto : '';
     }
     function trova() {
       const l = ctx.lingua(), v = ctx.valuta();
@@ -2044,9 +2049,10 @@
     const l = c.lingua === 'en' ? 'en' : 'it';
     const D = window.TESTI_DOC[l];
     const s = societa(c.societa_id) || { nome: nomeSocieta(c.societa_id), riga: {}, termini: [] };
+    const M = window.DOCUMENTI.marchio(c.societa_id);
     const sd = v => docSoldi(v, c.valuta, l);
     const num = v => new Intl.NumberFormat(l === 'it' ? 'it-IT' : 'en-US', { maximumFractionDigits: 2 }).format(Number(v));
-    const giorno = d => d.toLocaleDateString(l === 'it' ? 'it-IT' : 'en-US', { day: 'numeric', month: 'long', year: 'numeric' });
+    const giorno = d => d.toLocaleDateString(l === 'it' ? 'it-IT' : M.dataEn, { day: 'numeric', month: 'long', year: 'numeric' });
     const manca = t => el('span', { class: 'doc-manca', text: '[' + (t || D.manca) + ']' });
     const cli = c.cliente || {}, comm = c.commerciale || {}, testi = c.testi || {};
     const nomeCli = cli.nome || null;
@@ -2083,7 +2089,7 @@
     const doc = el('article', { class: 'doc', lang: l },
       c.stato === 'bozza' ? el('div', { class: 'doc-filigrana', text: T.anteprima.toUpperCase() + ' · ' + T.bozza.toUpperCase() }) : null,
       el('header', { class: 'doc-testa' },
-        el('img', { src: 'logo-offerta.jpg', alt: 'Eventboost', width: 150, height: 56 }),
+        el('img', { src: M.logo === 'logo.jpg' ? 'logo-offerta.jpg' : 'doc/' + M.logo, alt: M.nome, width: 150, height: 56 }),
         el('div', { class: 'doc-id' }, el('div', { class: 'doc-kick', text: D.off }),
           el('div', { class: 'doc-n', text: c.codice ? `${D.n} ${c.codice} · rev. ${c.revisione}` : `${D.n} — (${D.bozza})` }))),
       el('section', { class: 'doc-copertina' },

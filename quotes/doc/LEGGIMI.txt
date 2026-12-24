@@ -1,4 +1,5 @@
 Caratteri e logo dei documenti delle offerte (PDF e Word), caricati solo quando servono.
 - Inter, Inter Medium: carattere di Rasmus Andersson (rsms.me/inter), SIL Open Font License 1.1 (testo in Inter-OFL.txt).
 - logo.jpg: logo di Eventboost, lo stesso del modello (modello-offerta/prototipo/asset).
+- logo-shocklogic.jpg: logo di Shocklogic (stesse proporzioni), per le offerte di Eduversal Ltd T/A Shocklogic.
   Dal 18/12/2026 i documenti non hanno più la foto di copertina (versione leggera per la stampa).

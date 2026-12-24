@@ -109,7 +109,7 @@
 
   function disegna(d) {
     imposta(d.lingua);
-    document.title = T.offerta + ' ' + d.codice + ' · Eventboost';
+    document.title = T.offerta + ' ' + d.codice + ' · ' + marchio(d).nome;
     const titolo = d.titolo ? d.titolo : T.offerta + ' ' + d.codice;
     const righe = el('dl', {},
       el('dt', { text: T.data }), el('dd', { text: giorno(d.data) }),
@@ -138,7 +138,20 @@
       righe, bottone, d.pdf ? null : el('p', { class: 'errore', text: T.pdf_ko }), contatto);
   }
 
+  // Il logo è di chi emette l'offerta: Eventboost, oppure Shocklogic per Eduversal. A link spento la risposta non
+  // dice la società: la si riconosce dall'email del referente.
+  function marchio(d) {
+    const shocklogic = /^eduversal\b/i.test((d && d.societa) || '') || /@shocklogic\.com$/i.test((d && d.commerciale && d.commerciale.email) || '');
+    return shocklogic ? { nome: 'Shocklogic', logo: '../quotes/doc/logo-shocklogic.jpg' } : { nome: 'Eventboost', logo: '../quotes/logo-offerta.jpg' };
+  }
+  function mettiLogo(d) {
+    const img = document.querySelector('img.logo'), m = marchio(d);
+    img.src = m.logo; img.alt = m.nome;
+    document.title = m.nome;
+  }
+
   function mostra(d) {
+    mettiLogo(d);
     if (!d || !d.stato) return messaggio(T.errore);
     if (d.stato === 'ok') { presoIl = Date.now(); pdf = d.pdf || null; return disegna(d); }
     if (d.stato === 'non_disponibile') {

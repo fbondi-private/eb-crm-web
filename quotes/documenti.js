@@ -14,7 +14,12 @@
   const C = { or: 'FF5C02', ink: '1B1F2A', grey: '5E6674', lgrey: '8A92A0', soft: 'E7ECF1', panel: 'F3F5F8',
     green: '1C9770', greenBg: 'E3F4EE', body: '3A4050' };
   const H = k => '#' + C[k];                       // colori per pdfmake
-  const WEB = 'eventboost.com';
+  // Il marchio nei documenti e nell'anteprima. Si vende come Eventboost, tranne Eduversal che vende come Shocklogic
+  // (Franco, 24/12/2026): cambiano logo (stesse proporzioni, 1200×444), sito, date all'inglese di Londra e la nota
+  // sulle imposte in dollari (IVA, non «sales tax»). La grafica resta la stessa.
+  const EVENTBOOST = { nome: 'Eventboost', logo: 'logo.jpg', sito: 'eventboost.com', creatore: 'Eventboost CRM', dataEn: 'en-US', ivaUsd: 'ivaNotaUsd' };
+  const MARCHI = { EDU: { nome: 'Shocklogic', logo: 'logo-shocklogic.jpg', sito: 'shocklogic.com', creatore: 'Shocklogic', dataEn: 'en-GB', ivaUsd: 'ivaNotaUsdUk' } };
+  const marchio = societa => MARCHI[societa] || EVENTBOOST;
   const TC_PT = { it: 6.9, en: 7.5 };              // corpo delle T&C, come nel modello (verificato in Chrome e in Word)
   const TC_LH = 1.34;
   const MM = 72 / 25.4;
@@ -83,10 +88,10 @@
       { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }).format(Number(n));
     return l === 'it' ? `${s} ${valuta === 'EUR' ? '€' : valuta}` : ({ EUR: '€', USD: '$', GBP: '£' }[valuta] || valuta + ' ') + s;
   }
-  function giorno(iso, l) {
+  function giorno(iso, l, en) {
     const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (!m) return '';
-    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(l === 'it' ? 'it-IT' : 'en-US',
+    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(l === 'it' ? 'it-IT' : en || 'en-US',
       { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   }
   // descrizioni del listino a blocchi, come nel modello: titoletti in maiuscolo, elenchi («- » o «1 »), testo
@@ -120,8 +125,9 @@
     const t = d.totali || {};
     const finale = String(o.cliente_finale || '').trim() || D.nonAppl;
     const tc = d.termini || {};
+    const M = marchio(soc.id || o.societa_id);
     return {
-      l, D, val, nf, sd: n => soldi(n, val, l), giorno: iso => giorno(iso, l),
+      l, D, M, val, nf, sd: n => soldi(n, val, l), giorno: iso => giorno(iso, l, M.dataEn),
       codice: d.codice, rev: d.revisione, data: d.data, scade: d.scade_il, prova: o.prova === true || /^PROVA-/.test(d.codice),
       idDoc: `${D.doc} ${d.codice} · rev. ${d.revisione}`,
       titolo: o.titolo || '', socId: soc.id || o.societa_id, socNome: soc.nome || '', riga: soc.riga || soc.nome || '',
@@ -134,7 +140,7 @@
       t: { listino: num(t.listino) || 0, sr: num(t.sconti_righe) || 0, subtotale: num(t.subtotale) || 0, sf: num(t.sconto_finale) || 0,
         totale: num(t.totale) || 0, sconti: num(t.sconti) || 0 },
       iva: val === 'USD' && D.ivaUsd ? D.ivaUsd : D.iva,
-      ivaNota: val === 'USD' && D.ivaNotaUsd ? D.ivaNotaUsd : D.ivaNota,
+      ivaNota: val === 'USD' && D[M.ivaUsd] ? D[M.ivaUsd] : D.ivaNota,
       valutaTxt: (D.valuta || {})[val] || '',
       tc: { intro: tc.intro || [], articoli: tc.articoli || [], appr: tc.approvazione_specifica || null },
       // se il nome finisce già con un punto («Inc.», «S.p.A.») non si aggiunge quello della frase
@@ -289,7 +295,7 @@
       ...contatti.map((x, i) => riga(x, { sopra: !persona && i === 0 })),
     ].filter(Boolean));
     const bRef = biglietto(D.ref, p.comm.nome, [p.comm.qualifica ? riga(p.comm.qualifica) : null, riga(p.socNome),
-      p.comm.email ? riga(p.comm.email, { ink: true, sopra: true }) : null, riga(WEB)].filter(Boolean));
+      p.comm.email ? riga(p.comm.email, { ink: true, sopra: true }) : null, riga(p.M.sito)].filter(Boolean));
     const bOff = biglietto(D.offerta, `${D.n} ${p.codice}`, [riga(`${D.rev} ${p.rev}`), riga(`${D.data}: ${p.giorno(p.data)}`),
       riga(`${D.valida} ${p.giorno(p.scade)}`, { ink: true, sopra: true }), riga(p.valutaTxt)]);
     const destraBanda = [
@@ -448,21 +454,21 @@
     return {
       pageBreakBefore: n => { if (n.id === 'tc-inizio' && n.startPosition) giro.paginaTc = n.startPosition.pageNumber; return false; },
       pageSize: 'A4', pageMargins: [PAG.lato, PAG.top, PAG.lato, PAG.fondo],
-      info: { title: `${p.idDoc} – ${p.cliente}`, author: p.socNome, creator: 'Eventboost CRM', producer: 'Eventboost CRM' },
+      info: { title: `${p.idDoc} – ${p.cliente}`, author: p.socNome, creator: p.M.creatore, producer: p.M.creatore },
       defaultStyle: { font: 'Inter', fontSize: 9.5, lineHeight: lh(1.5), color: H('ink') },
       watermark: p.prova ? { text: D.prova, color: H('or'), opacity: 0.07, bold: true } : undefined,
       header: n => (n === 1 ? null : { columns: [Object.assign({ text: p.idDoc }, grigio), Object.assign({ text: p.cliente, alignment: 'right' }, grigio)],
         margin: [lato(n), 10 * MM - 9, lato(n), 0] }),
       footer: (n, tot) => ({ columns: [
         { width: '*', text: p.riga, fontSize: 7, color: H('lgrey') },
-        { width: 'auto', text: `${WEB}   ·   ${n} / ${tot}`, font: 'Medium', fontSize: 7, color: H('lgrey') }],
+        { width: 'auto', noWrap: true, text: `${p.M.sito}   ·   ${n} / ${tot}`, font: 'Medium', fontSize: 7, color: H('lgrey') }],
       columnGap: 6 * MM, margin: [lato(n), PAG.fondo - 12 * MM, lato(n), 0] }),
       content: [...copertina, ...s01, ...s02, ...s03, ...s04],
     };
   }
 
   async function immagini(p) {
-    return { logo: await file('logo.jpg') };
+    return { logo: await file(p.M.logo) };
   }
 
   async function pdf(d) {
@@ -536,7 +542,7 @@
         ...(persona ? [g(persona, C.ink, { f: 'Inter Medium', bf: 100 })] : []),
         ...contatti.map((x, i) => g(x, null, { bf: !persona && i === 0 ? 100 : 0 }))], cw), gapCell(gw),
       panelCell([kickW(D.ref), P(R(p.comm.nome || ' ', { s: 10.5, b: true }), { af: 80 }), ...(p.comm.qualifica ? [g(p.comm.qualifica)] : []), g(p.socNome),
-        ...(p.comm.email ? [g(p.comm.email, C.ink, { f: 'Inter Medium', bf: 100 })] : []), g(WEB)], cw), gapCell(gw),
+        ...(p.comm.email ? [g(p.comm.email, C.ink, { f: 'Inter Medium', bf: 100 })] : []), g(p.M.sito)], cw), gapCell(gw),
       panelCell([kickW(D.offerta), P(R(`${D.n} ${p.codice}`, { s: 10.5, b: true }), { af: 80 }), g(`${D.rev} ${p.rev}`), g(`${D.data}: ${p.giorno(p.data)}`),
         g(`${D.valida} ${p.giorno(p.scade)}`, C.ink, { f: 'Inter Medium', bf: 100 }), g(p.valutaTxt)], cw),
     ])], [cw, gw, cw, gw, cw]));
@@ -576,7 +582,7 @@
     }
 
     // ---- 02 investimento
-    const cols = [4616, 1550, 850, 1150, 1700];
+    const cols = p.l === 'en' ? [4266, 1550, 850, 1500, 1700] : [4616, 1550, 850, 1150, 1700];
     const th = (x, w, al) => cell([P(R(x, { s: 6.8, b: true, c: C.ink, sp: 16, caps: true }), { al })], { w, bg: C.soft, mt: 140, mb: 140, ml: 170, mr: 170 });
     const costRows = [row([th(D.th[0], cols[0]), th(D.th[1], cols[1], RT), th(D.th[2], cols[2], CE), th(D.th[3], cols[3], CE), th(D.th[4], cols[4], RT)], { head: true })];
     p.nelTotale.forEach((v, i) => {
@@ -660,7 +666,7 @@
     const testa = w => new X.Header({ children: [P([imgD(img.logo, 76, 28),
       R('\t' + p.idDoc + '   ·   ' + p.cliente, { s: 7.5, c: C.lgrey, f: 'Inter Medium' })],
     { tabs: [{ type: X.TabStopType.RIGHT, position: w }], border: { bottom: { style: X.BorderStyle.SINGLE, size: 4, color: C.soft, space: 4 } } })] });
-    const piede = w => new X.Footer({ children: [P([R(p.riga, { s: 7, c: C.lgrey }), R('\t' + WEB + '   ·   ', { s: 7, c: C.lgrey, f: 'Inter Medium' }),
+    const piede = w => new X.Footer({ children: [P([R(p.riga, { s: 7, c: C.lgrey }), R('\t' + p.M.sito + '   ·   ', { s: 7, c: C.lgrey, f: 'Inter Medium' }),
       new X.TextRun({ children: [X.PageNumber.CURRENT, ' / ', X.PageNumber.TOTAL_PAGES], font: 'Inter Medium', size: 14, color: C.lgrey })],
     { tabs: [{ type: X.TabStopType.RIGHT, position: w }] })] });
     const W_TCW = PAGE_TC.size.width - PAGE_TC.margin.left - PAGE_TC.margin.right;
@@ -689,5 +695,5 @@
     return new Blob([blob], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   }
 
-  window.DOCUMENTI = { pdf, word, prepara };
+  window.DOCUMENTI = { marchio, pdf, word, prepara };
 })();
