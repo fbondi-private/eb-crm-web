@@ -1972,12 +1972,21 @@
       avviso(T.pm_salvato_ok(m.nome));
     }
 
+    // Scelta la voce, la ricerca è finita: si svuota e la lista si chiude. Dai fuori listino si torna al listino, perché
+    // lì l'elenco è aperto anche senza cercare. Il marchio resta: da solo non apre niente.
+    function chiudiRicerca() {
+      cerca.value = ''; selFam.value = ''; fonte = 'listino'; rinomino = null;
+      disegnaRisultati();
+    }
     function aggiunta(r, nome) {
       if (righe.length >= 100) return;
       nascondiTolta();
       righe.push(r);
-      disegnaRighe(rigaLibera(r.codice) && !r.nome ? { k: r.k, su: 'nome' } : null);
-      if (righe.length >= 100) disegnaRisultati();
+      chiudiRicerca();
+      const senzaNome = rigaLibera(r.codice) && !r.nome;
+      disegnaRighe(senzaNome ? { k: r.k, su: 'nome' } : null);
+      // pronti per la voce successiva; sul telefono no, si aprirebbe la tastiera sopra la tabella
+      if (!senzaNome && !matchMedia('(pointer: coarse)').matches) cerca.focus();
       avvisa();
       avviso(T.aggiunta(nome));
     }
