@@ -56,9 +56,10 @@
     const d = new Date(iso);
     return isNaN(d) ? '' : d.toLocaleString(loc(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
-  // I modelli email in Pipedrive, con il nome che hanno lì: uno per lingua dell'offerta (non della pagina).
-  const MODELLI_EMAIL = { it: 'Invio Offerta "EB_Quotes"', en: 'English Quote send' };
-  const modelloEmail = o => MODELLI_EMAIL[o.lingua] || MODELLI_EMAIL.en;
+  // I modelli email in Pipedrive, con il nome che hanno lì: uno per lingua dell'offerta (non della pagina),
+  // più quello di Shocklogic per le offerte Eduversal (l'oggetto degli altri dice «Eventboost»).
+  const MODELLI_EMAIL = { it: 'Invio Offerta "EB_Quotes"', en: 'English Quote send', EDU: 'Shocklogic Quote send' };
+  const modelloEmail = o => (o.societa_id === 'EDU' ? MODELLI_EMAIL.EDU : MODELLI_EMAIL[o.lingua]) || MODELLI_EMAIL.en;
   const nomeCognome = p => (p ? [p.nome, p.cognome].filter(Boolean).join(' ') : '');
   const linkDeal = id => `https://${C.PIPEDRIVE_ACCOUNT}.pipedrive.com/deal/${encodeURIComponent(id)}`;
   const societa = id => (io.societa || []).find(s => s.id === id);
