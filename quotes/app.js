@@ -46,11 +46,19 @@
     const d = new Date(iso);
     return isNaN(d) ? '' : d.toLocaleDateString(loc(), { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
+  // l'ultimo giorno intero prima di una scadenza a mezzanotte, ora di Roma («fino al 26/01 alle 00:00» = 25/01)
+  function ultimoGiorno(iso) {
+    const d = new Date(new Date(iso).getTime() - 1);
+    return !iso || isNaN(d) ? '' : d.toLocaleDateString(loc(), { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
   function dataOra(iso) {
     if (!iso) return '';
     const d = new Date(iso);
     return isNaN(d) ? '' : d.toLocaleString(loc(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
+  // I modelli email in Pipedrive, con il nome che hanno lì: uno per lingua dell'offerta (non della pagina).
+  const MODELLI_EMAIL = { it: 'Invio Offerta "EB_Quotes"', en: 'English Quote send' };
+  const modelloEmail = o => MODELLI_EMAIL[o.lingua] || MODELLI_EMAIL.en;
   const nomeCognome = p => (p ? [p.nome, p.cognome].filter(Boolean).join(' ') : '');
   const linkDeal = id => `https://${C.PIPEDRIVE_ACCOUNT}.pipedrive.com/deal/${encodeURIComponent(id)}`;
   const societa = id => (io.societa || []).find(s => s.id === id);
@@ -2259,13 +2267,13 @@
   function schedaLink(o, mio, suCambio) {
     if (!o.pipedrive_previsto || !(o.revisione > 0)) return null;
     const corpo = el('div', null, el('p', { class: 'spiega', text: T.link_carico }));
-    const card = el('div', { class: 'card' }, el('h2', { text: T.link_titolo }), el('p', { class: 'spiega', text: T.link_spiega }), corpo);
+    const card = el('div', { class: 'card' }, el('h2', { text: T.link_titolo }), el('p', { class: 'spiega', text: T.link_spiega(modelloEmail(o)) }), corpo);
     function disegna(s, url) {
       if (mio !== giro || !s) return;
       const mai = !s.esiste && !s.ultimo_spento_il;   // offerta senza link (per esempio emessa prima di crm_11)
       const pezzi = [
         el('p', null, el('span', { class: 'chip ' + (s.attivo ? 'ok' : mai ? 'info' : 'neg'), text: s.attivo ? T.link_attivo : mai ? T.link_nessuno : T.link_spento }), ' ',
-          s.attivo ? T.link_valido_fino(data(s.valido_fino))
+          s.attivo ? T.link_valido_fino(ultimoGiorno(s.valido_fino))
             : !s.puo_crearlo ? (s.valido_fino ? T.link_oltre_validita : T.link_offerta_chiusa)
             : mai ? T.link_nessuno_spiega : T.link_spento_spiega),
         s.esiste ? el('p', { class: 'aiuto', text: s.aperture ? T.link_aperture(s.aperture, dataOra(s.prima_apertura), dataOra(s.ultima_apertura)) : T.link_mai_aperto }) : null,
@@ -2438,7 +2446,7 @@
         return [
           titolo(manda ? T.fai_manda : oltre ? T.scaduta_titolo(data(ultima.scade_il)) : T.aperta_titolo),
           testo(!manda ? [aperta ? T.aperta_testo(link.aperture, dataOra(link.ultima_apertura)) : T.link_mai_aperto, vale].filter(Boolean).join(' ')
-            : !o.pipedrive_previsto ? T.fai_manda_prova : link && !link.esiste ? T.fai_manda_senza_link : T.fai_manda_testo((o.destinatario || {}).nome)),
+            : !o.pipedrive_previsto ? T.fai_manda_prova : link && !link.esiste ? T.fai_manda_senza_link : T.fai_manda_testo((o.destinatario || {}).nome, modelloEmail(o))),
           testo(T.esito_dal_deal),
           fila(apriDeal(true), bottone(manda ? T.nuova_revisione : T.chiede_modifiche, '', b => rivedi(o, mio, b)), collega(T.controlla_deal, b => controlla(b))),
           el('p', { class: 'altri-esiti' }, T.per_errore + ' ', collega(T.annulla_offerta, () => apriModulo('annullata')))];
