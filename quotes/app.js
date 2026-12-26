@@ -1,5 +1,5 @@
-// CRM Eventboost — Offerte: elenco, «Nuova offerta» dal deal di Pipedrive, scheda della bozza (fase A);
-// emissione con PDF e Word, approvazione, revisioni, esito e documenti (fase B).
+// CRM Eventboost — Offerte, percorso A (crm_18): elenco con il prossimo passo, «Nuova offerta» in un clic dal deal di
+// Pipedrive, bozza in quattro passi che si salva da sola, pagina dell'offerta emessa con che cosa fare adesso.
 // Tutti i dati passano dalle funzioni crm.* del database e dalla funzione crm-pipedrive sul server:
 // la pagina non vede tabelle né il token di Pipedrive. I testi sono in testi.js.
 // Nessun dato entra nella pagina come HTML: tutto si scrive con textContent.
@@ -72,16 +72,17 @@
     tAvviso = setTimeout(() => { a.hidden = true; }, err ? 7000 : 4000);
   }
 
-  // finestra di conferma: risolve true o false
+  // finestra di conferma: risolve true o false. «testo» può essere un nodo, o una funzione che riceve «chiudi».
   function conferma(titolo, testo, si, classe) {
     return new Promise(risolvi => {
       const chiudi = esito => { document.removeEventListener('keydown', tasto); velo.remove(); risolvi(esito); };
       const tasto = e => { if (e.key === 'Escape') chiudi(false); };
+      const corpo = typeof testo === 'function' ? testo(chiudi) : testo;
       const bSi = el('button', { class: 'btn ' + (classe || 'neg'), type: 'button', text: si, onclick: () => chiudi(true) });
       const velo = el('div', { class: 'velo centro', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dlgTitolo' },
         el('div', { class: 'dialogo' },
           el('h2', { id: 'dlgTitolo', text: titolo }),
-          el('p', { text: testo }),
+          corpo instanceof Node ? corpo : el('p', { text: corpo }),
           el('div', { class: 'azioni-modulo' },
             el('button', { class: 'btn', type: 'button', text: T.annulla, onclick: () => chiudi(false) }), bSi)));
       velo.addEventListener('click', e => { if (e.target === velo) chiudi(false); });
@@ -89,6 +90,45 @@
       document.body.append(velo);
       bSi.focus();
     });
+  }
+
+  // Menu a comparsa: sta in fondo alla pagina, così una tabella che scorre non lo taglia.
+  let menuAperto = null;
+  function chiudiMenu(rimetti) {
+    const m = menuAperto;
+    if (!m) return;
+    menuAperto = null;
+    m.nodo.remove();
+    m.bottone.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', m.fuori, true);
+    window.removeEventListener('resize', m.via);
+    if (rimetti) m.bottone.focus();
+  }
+  function apriMenu(bottone, voci) {
+    if (menuAperto && menuAperto.bottone === bottone) { chiudiMenu(true); return; }
+    chiudiMenu();
+    const nodo = el('div', { class: 'menu', role: 'menu' }, voci.filter(Boolean).map(v => el('button', { type: 'button', role: 'menuitem',
+      class: v.classe, text: v.testo, disabled: v.spento, onclick: () => { chiudiMenu(); v.fai(); } })));
+    const fuori = e => { if (!nodo.contains(e.target) && !bottone.contains(e.target)) chiudiMenu(); };
+    const via = () => chiudiMenu();
+    nodo.addEventListener('keydown', e => {
+      const b = [...nodo.querySelectorAll('button:not(:disabled)')], i = b.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.stopPropagation(); chiudiMenu(true); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); b[(i + 1) % b.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); b[(i - 1 + b.length) % b.length].focus(); }
+      else if (e.key === 'Tab') chiudiMenu(true);
+    });
+    document.body.append(nodo);
+    const r = bottone.getBoundingClientRect(), w = nodo.offsetWidth, h = nodo.offsetHeight;
+    const sopra = r.bottom + h + 8 > window.innerHeight && r.top - h - 8 > 0;
+    nodo.style.left = Math.max(8, Math.min(r.right - w, document.documentElement.clientWidth - w - 8)) + window.scrollX + 'px';
+    nodo.style.top = (sopra ? r.top - h - 4 : r.bottom + 4) + window.scrollY + 'px';
+    menuAperto = { nodo, bottone, fuori, via };
+    bottone.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', fuori, true);
+    window.addEventListener('resize', via);
+    const primo = nodo.querySelector('button:not(:disabled)');
+    if (primo) primo.focus({ preventScroll: true });
   }
 
   // ------------------------------------------------------------------ errori e chiamate
@@ -161,24 +201,32 @@
       });
       window.addEventListener('hashchange', suHash);
       window.addEventListener('beforeunload', e => { if (inSospeso()) { e.preventDefault(); e.returnValue = ''; } });
+      // chi passa ad altro (un'altra scheda, un'altra finestra) lascia la bozza salvata
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && inSospeso()) salvaOra(); else tornata(); });
+      window.addEventListener('focus', tornata);
     }
     ultimoHash = location.hash;
     mostraVista();
   };
 
-  // Modifiche non salvate della bozza aperta: chi lascia la scheda deve confermare.
-  let inSospeso = () => false;
+  // La bozza aperta: ci sono modifiche non ancora salvate? Come si salvano subito, e come si ferma il salvataggio.
+  let inSospeso = () => false, salvaOra = async () => {}, fermaBozza = () => {};
   let ultimoHash = '';
+  function lasciaBozza() {
+    fermaBozza();
+    inSospeso = () => false; salvaOra = async () => {}; fermaBozza = () => {};
+  }
+  // Prima si prova a salvare; si chiede solo se qualcosa resta fuori (un campo sbagliato, la connessione assente).
   async function puoLasciare() {
-    if (!inSospeso()) return true;
-    if (!await conferma(T.lascia_titolo, T.lascia_testo, T.lascia_si)) return false;
-    inSospeso = () => false;
+    if (inSospeso()) await salvaOra();
+    if (inSospeso() && !await conferma(T.lascia_titolo, T.lascia_testo, T.lascia_si)) return false;
+    lasciaBozza();
     return true;
   }
   async function suHash() {
     const verso = location.hash;
     if (inSospeso()) {
-      history.replaceState(null, '', ultimoHash || '#/');   // si resta sulla bozza finché non si conferma
+      history.replaceState(null, '', ultimoHash || '#/');   // si resta sulla bozza finché non è salvata o non si conferma
       if (!await puoLasciare()) return;
       // un indirizzo vuoto lascerebbe quello di prima: per l'elenco (senza «#») si dà il percorso intero
       history.replaceState(null, '', verso || location.pathname + location.search);
@@ -192,10 +240,34 @@
     if (location.hash === h) mostraVista(); else location.hash = h;
   }
 
+  // «#/offerta/<id>/<sezione>»: la sezione è il passo della bozza o la scheda dell'offerta emessa
+  const INDIRIZZO = /^#\/offerta\/([0-9a-f-]{36})(?:\/([a-z]+))?$/i;
+  const indirizzo = (id, sezione) => '#/offerta/' + id + (sezione ? '/' + sezione : '');
+  // cambiare passo non aggiunge una tappa: «indietro» del browser torna all'elenco
+  function segnaSezione(id, sezione) {
+    history.replaceState(null, '', indirizzo(id, sezione));
+    ultimoHash = location.hash;
+  }
+
+  // Lo stato di un'offerta emessa è quello del suo deal: Won e Lost si segnano in Pipedrive e la funzione crm-pipedrive li
+  // riporta nel database. Si rilegge aprendo l'elenco o un'offerta, e tornando sulla pagina (di solito da Pipedrive).
+  let suRitorno = null, ultimoRitorno = 0;
+  function tornata() {
+    if (!suRitorno || document.visibilityState !== 'visible' || Date.now() - ultimoRitorno < 2000) return;
+    ultimoRitorno = Date.now();
+    suRitorno();
+  }
+  // restituisce quante offerte sono cambiate
+  async function leggiStati(id) {
+    const r = await pipedrive(id ? { azione: 'stati', offerta_id: id } : { azione: 'stati' });
+    return (r && r.cambiate) || 0;
+  }
+
   function mostraVista() {
-    inSospeso = () => false;
-    const h = location.hash;
-    const m = h.match(/^#\/offerta\/([0-9a-f-]{36})$/i);
+    lasciaBozza();
+    suRitorno = null;
+    chiudiMenu();
+    const h = location.hash, m = h.match(INDIRIZZO);
     window.scrollTo(0, 0);
     if (h === '#/nuova') vistaNuova();
     else if (m) vistaOfferta(m[1].toLowerCase());
@@ -278,24 +350,21 @@
   }
 
   // Dati del cliente modificabili: arrivano da Pipedrive, la partita IVA la scrive il commerciale.
-  function campiCliente(cliente, clienteFinale) {
+  function campiCliente(cliente) {
     const c = cliente || {};
     const i = {
       nome: el('input', { type: 'text', maxlength: 300, value: c.nome || '' }),
       indirizzo: el('input', { type: 'text', maxlength: 500, value: c.indirizzo || '' }),
       paese: el('input', { type: 'text', maxlength: 100, value: c.paese || '' }),
       partita_iva: el('input', { type: 'text', maxlength: 50, value: c.partita_iva || '', autocomplete: 'off' }),
-      cliente_finale: el('input', { type: 'text', maxlength: 300, value: clienteFinale || '' }),
     };
     return {
       nodi: [campo(T.cliente_nome, i.nome), campo(T.cliente_indirizzo, i.indirizzo, null, 'largo'),
-             campo(T.cliente_paese, i.paese), campo(T.partita_iva, i.partita_iva, T.partita_iva_aiuto),
-             campo(T.cliente_finale, i.cliente_finale, T.cliente_finale_aiuto, 'largo')],
+             campo(T.cliente_paese, i.paese), campo(T.partita_iva, i.partita_iva, T.partita_iva_aiuto)],
       input: Object.values(i),
       cliente: () => Object.assign({}, c, {
         nome: pulito(i.nome.value) || null, indirizzo: pulito(i.indirizzo.value) || null,
         paese: pulito(i.paese.value) || null, partita_iva: pulito(i.partita_iva.value) || null }),
-      clienteFinale: () => pulito(i.cliente_finale.value) || null,
     };
   }
 
@@ -320,37 +389,87 @@
     return { nodo: el('label', { class: 'campo largo' }, T.destinatario, sel, det), sel, scelto };
   }
 
+  // ------------------------------------------------------------------ il prossimo passo
+  // Che cosa manca a una bozza: gli stessi controlli del database (crm._mancano), per dirli prima di emettere.
+
+  const PASSI = ['cliente', 'voci', 'testi', 'emetti'];
+  const PASSO_DI = { cliente: 'cliente', titolo: 'cliente', termini: 'cliente', voci: 'voci', prezzi: 'voci', pagamento: 'voci',
+    completare: 'testi', approvazione: 'emetti' };
+  const testoManca = m => (m.c === 'correggere' ? T.salva_correggi + ' ' + m.testo : m.c === 'prezzi' ? T.fai_prezzi(m.n) : T['fai_' + m.c]);
+
+  // «oggi», «ieri», «4 giorni fa», poi la data
+  const giornoRoma = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  function quando(iso) {
+    const n = Math.round((Date.parse(giornoRoma(new Date())) - Date.parse(giornoRoma(new Date(iso)))) / 86400000);
+    return n <= 0 ? T.oggi : n === 1 ? T.ieri : n <= 30 ? T.giorni_fa(n) : T.il_giorno(data(iso));
+  }
+  // il link è lo stesso per tutte le revisioni: conta solo se il cliente l'ha aperto dopo l'ultima emissione
+  const apertaDalCliente = (link, emessaIl) => !!link && link.aperture > 0 && !!link.ultima_apertura
+    && (!emessaIl || new Date(link.ultima_apertura) >= new Date(emessaIl));
+
+  // Per l'elenco: in quale linguetta va l'offerta, che cosa c'è da fare e a quale passo aprirla. «primo»: va in cima.
+  // I campi nuovi arrivano con crm_18; se mancano, si dice quello che si sa.
+  function prossimoPasso(o) {
+    if (o.stato === 'bozza') {
+      const fare = (testo, altro) => Object.assign({ gruppo: 'bozze', testo, warn: true }, altro);
+      if (o.da_approvare && io.puo_approvare) return fare(T.passo_approva, { passo: 'emetti', primo: true });
+      let manca = (o.mancano || (o.senza_prezzo > 0 ? ['prezzi'] : [])).map(c => ({ c, n: o.senza_prezzo }));
+      if (io.puo_approvare) manca = manca.filter(m => m.c !== 'approvazione');
+      if (!manca.length) return o.mancano ? fare(T.passo_pronta, { passo: 'emetti', warn: false }) : fare(T.passo_completa, { warn: false });
+      if (manca[0].c === 'approvazione') {
+        return o.da_approvare ? fare(T.passo_attesa_ok, { passo: 'emetti', warn: false }) : fare(o.respinta ? T.passo_respinta : T.fai_approvazione, { passo: 'emetti' });
+      }
+      return fare(testoManca(manca[0]), { passo: PASSO_DI[manca[0].c], altre: manca.length - 1 });
+    }
+    const gruppo = o.stato === 'emessa' ? 'attesa' : 'chiuse';
+    const fare = (testo, passo) => ({ gruppo, testo, warn: true, primo: true, passo });
+    if (o.documenti_mancano) return fare(T.crea_documenti, 'documenti');
+    if (o.pipedrive_da_fare) return fare(T.pd_aggiorna);
+    if (gruppo === 'chiuse') return { gruppo, testo: o.esito_il ? T.passo_chiusa(T['stato_' + o.stato] || o.stato, quando(o.esito_il)) : '—', spento: true };
+    if (o.da_scegliere) return fare(T.passo_scegli);
+    if (o.oltre_validita) return fare(T.passo_scaduta(data(o.scade_il)));
+    const attesa = testo => ({ gruppo, testo });
+    if (apertaDalCliente(o.link, o.emessa_il)) return attesa(T.passo_aperta(o.link.aperture, quando(o.link.ultima_apertura)));
+    if (!o.emessa_il) return attesa(T.passo_attesa);
+    return attesa(o.link ? T.passo_mai_aperta(quando(o.emessa_il)) : T.passo_emessa(quando(o.emessa_il)));
+  }
+
   // ------------------------------------------------------------------ elenco
 
-  const filtri = { stato: '', societa_id: '', testo: '', modificate: false };
+  const filtri = { gruppo: 'bozze', societa_id: '', commerciale: '', segnale: '', testo: '' };
+  const GRUPPI = ['bozze', 'attesa', 'chiuse', 'tutte'];
+  const SEGNALI = {
+    da_approvare: o => o.da_approvare,
+    sconto_alto: o => o.segnala,
+    modificate: o => o.voci_modificate > 0,
+    pipedrive: o => o.pipedrive_da_fare,
+    prove: o => o.prova,
+  };
   const LIMITE_ELENCO = 500;
 
   function vistaElenco() {
     const mio = ++giro;
+    let tutte = null, tTesto = null, ultima = 0;
     const box = el('div', { class: 'card' }, el('p', { class: 'carica', text: T.carico }));
-    const selStato = el('select', { class: 'filtro', 'aria-label': T.filtro_stato },
-      el('option', { value: '', text: T.tutti_gli_stati }),
-      el('option', { value: 'da_approvare', text: T.da_approvare }),
-      ['bozza', 'emessa', 'accettata', 'rifiutata', 'scaduta', 'annullata'].map(s => el('option', { value: s, text: T['stato_' + s] })));
-    selStato.value = filtri.stato;
-    const selSoc = (io.societa || []).length > 1 ? el('select', { class: 'filtro', 'aria-label': T.filtro_societa },
-      el('option', { value: '', text: T.tutte_le_societa }),
-      io.societa.map(s => el('option', { value: s.id, text: s.nome }))) : null;
-    if (selSoc) selSoc.value = filtri.societa_id;
+    const nota = el('p', { class: 'conta-righe', role: 'status' });
+    const linguette = el('div', { class: 'linguette', role: 'tablist', 'aria-label': T.offerte });
+    const scelta = (chiave, etichetta, tutti) => {
+      const s = el('select', { class: 'filtro', 'aria-label': etichetta }, el('option', { value: '', text: tutti }));
+      s.addEventListener('change', () => { filtri[chiave] = s.value; disegna(); });
+      return s;
+    };
+    const selSoc = (io.societa || []).length > 1 ? scelta('societa_id', T.filtro_societa, T.tutte_le_societa) : null;
+    if (selSoc) { selSoc.append(...io.societa.map(s => el('option', { value: s.id, text: s.nome }))); selSoc.value = filtri.societa_id; }
+    const selComm = scelta('commerciale', T.commerciale, T.tutti_i_commerciali);
+    selComm.hidden = true;
+    const selSegn = scelta('segnale', T.filtro_segnali, T.tutti_i_segnali);
+    selSegn.append(...Object.keys(SEGNALI).map(k => el('option', { value: k, text: T['segnale_' + k] })));
+    selSegn.value = filtri.segnale;
     const testo = el('input', { class: 'cerca-testo', type: 'search', placeholder: T.cerca_offerte, 'aria-label': T.cerca_offerte,
       value: filtri.testo, maxlength: 100 });
-
-    const soloMod = el('input', { type: 'checkbox', checked: filtri.modificate });
-    const spuntaMod = el('label', { class: 'spunta filtro-spunta' }, soloMod, T.solo_modificate);
-
-    let tTesto = null;
-    const ricarica = () => carica(box, mio);
-    soloMod.addEventListener('change', () => { filtri.modificate = soloMod.checked; ricarica(); });
-    selStato.addEventListener('change', () => { filtri.stato = selStato.value; ricarica(); });
-    if (selSoc) selSoc.addEventListener('change', () => { filtri.societa_id = selSoc.value; ricarica(); });
     testo.addEventListener('input', () => {
       clearTimeout(tTesto);
-      tTesto = setTimeout(() => { filtri.testo = testo.value.trim(); ricarica(); }, 350);
+      tTesto = setTimeout(() => { filtri.testo = testo.value.trim(); carica(); }, 350);
     });
 
     const nuova = el('button', { class: 'btn primary', type: 'button', text: T.nuova_offerta,
@@ -361,261 +480,287 @@
         el('div', null, el('h1', { text: T.offerte }), el('p', { class: 'spiega', text: T.offerte_spiega })),
         el('div', { class: 'strumenti' }, nuova)),
       (io.societa || []).length ? null : el('p', { class: 'gia-fatte', text: T.nessuna_societa }),
-      el('div', { class: 'filtri' }, selStato, selSoc, testo, spuntaMod),
-      box);
-    ricarica();
+      linguette,
+      el('div', { class: 'filtri' }, testo, selSoc, selComm, selSegn),
+      box, nota);
+    carica().then(() => controlla(false));
+    suRitorno = () => controlla(true);
+
+    // I deal delle offerte si rileggono in Pipedrive: se qualcuno è stato vinto, perso o riaperto, l'elenco si ridisegna.
+    async function controlla(ritorno) {
+      if (mio !== giro || !tutte) return;
+      let n = 0, errore = false;
+      if (tutte.length || filtri.testo) try { n = await leggiStati(); } catch (e) { errore = true; }
+      if (mio !== giro) return;
+      nota.textContent = errore ? T.stati_non_letti : '';
+      if (n || ritorno) carica();
+    }
+
+    async function carica() {
+      const qui = ++ultima;
+      let righe;
+      try { righe = await rpc('offerte_elenco', { filtri: filtri.testo ? { testo: filtri.testo.slice(0, 100) } : {} }); }
+      catch (e) {
+        if (mio !== giro || qui !== ultima) return;
+        metti(box, el('p', { class: 'msg err', text: testoErrore(e) }),
+          el('button', { class: 'btn', type: 'button', text: T.riprova, onclick: carica }));
+        return;
+      }
+      if (mio !== giro || qui !== ultima) return;
+      tutte = (righe || []).map(o => ({ o, p: prossimoPasso(o) }));
+      const nomi = new Map(tutte.filter(x => x.o.commerciale).map(x => [x.o.commerciale.id, nomeCognome(x.o.commerciale)]));
+      if (filtri.commerciale && !nomi.has(filtri.commerciale) && !filtri.testo) filtri.commerciale = '';
+      metti(selComm, el('option', { value: '', text: T.tutti_i_commerciali }),
+        [...nomi].sort((a, b) => a[1].localeCompare(b[1])).map(([id, n]) => el('option', { value: id, text: n })));
+      selComm.value = nomi.has(filtri.commerciale) ? filtri.commerciale : '';
+      selComm.hidden = nomi.size < 2;
+      disegna();
+    }
+
+    function disegna() {
+      if (!tutte) return;
+      const scelte = tutte.filter(({ o }) => (!filtri.societa_id || o.societa_id === filtri.societa_id)
+        && (!filtri.commerciale || (o.commerciale || {}).id === filtri.commerciale)
+        && (!filtri.segnale || SEGNALI[filtri.segnale](o)));
+      const del = g => (g === 'tutte' ? scelte : scelte.filter(x => x.p.gruppo === g));
+      // nelle offerte emesse un segno dice che qualcosa è rimasto a metà o va scelto
+      const segno = g => { const n = g === 'attesa' || g === 'chiuse' ? del(g).filter(x => x.p.primo).length : 0;
+        return n ? el('span', { class: 'da-sistemare', title: T.da_sistemare(n), 'aria-label': T.da_sistemare(n), role: 'img' }) : null; };
+      metti(linguette, GRUPPI.map(g => el('button', { type: 'button', role: 'tab', 'aria-selected': String(filtri.gruppo === g),
+        onclick: () => { filtri.gruppo = g; disegna(); const b = linguette.querySelector('[aria-selected="true"]'); if (b) b.focus(); } },
+        T['gruppo_' + g], ' ', el('span', { class: 'n', text: String(del(g).length) }), segno(g))));
+      const righe = del(filtri.gruppo);
+      if (filtri.gruppo !== 'tutte') righe.sort((a, b) => (b.p.primo ? 1 : 0) - (a.p.primo ? 1 : 0));
+      if (!righe.length) {
+        metti(box, el('p', { class: 'vuoto', text: !tutte.length && !filtri.testo ? T.nessuna_offerta : scelte.length ? T['vuoto_' + filtri.gruppo] : T.nessuna_offerta_filtro }),
+          scelte.length ? el('button', { class: 'btn', type: 'button', text: T.vedi_tutte(scelte.length), onclick: () => { filtri.gruppo = 'tutte'; disegna(); } }) : null);
+        return;
+      }
+      metti(box,
+        el('div', { class: 'tabella-box' }, el('table', { class: 'elenco' },
+          el('thead', null, el('tr', null, el('th', { text: T.col_offerta }), el('th', { text: T.col_stato }),
+            el('th', { text: T.col_prossimo }), el('th', { class: 'via', text: T.col_commerciale }), el('th', { class: 'num', text: T.col_totale }))),
+          el('tbody', null, righe.map(rigaElenco)))),
+        el('p', { class: 'conta-righe', text: tutte.length >= LIMITE_ELENCO ? T.solo_ultime(LIMITE_ELENCO) : T.quante(righe.length) }));
+    }
   }
 
-  let ultimaRicerca = 0;
-  async function carica(box, mio) {
-    const qui = ++ultimaRicerca;
-    const f = {};
-    if (filtri.stato === 'da_approvare') f.da_approvare = true;
-    else if (filtri.stato) f.stato = filtri.stato;
-    if (filtri.societa_id) f.societa_id = filtri.societa_id;
-    if (filtri.testo) f.testo = filtri.testo.slice(0, 100);
-    if (filtri.modificate) f.modificate = true;
-    let righe;
-    try { righe = await rpc('offerte_elenco', { filtri: f }); }
-    catch (e) {
-      if (mio !== giro || qui !== ultimaRicerca) return;
-      metti(box, el('p', { class: 'msg err', text: testoErrore(e) }));
-      return;
-    }
-    if (mio !== giro || qui !== ultimaRicerca) return;
-    righe = righe || [];
-    if (!righe.length) {
-      const filtrato = filtri.stato || filtri.societa_id || filtri.testo || filtri.modificate;
-      metti(box, el('p', { class: 'vuoto', text: filtrato ? T.nessuna_offerta_filtro : T.nessuna_offerta }));
-      return;
-    }
-    const tbody = el('tbody', null, righe.map(o => {
-      const vaiA = '#/offerta/' + o.id;
-      return el('tr', { class: 'cliccabile', onclick: e => { if (!e.target.closest('a')) vai(vaiA); } },
-        el('td', null,
-          el('a', { class: 'codice', href: vaiA, text: o.codice ? o.codice + (o.revisione > 1 ? ' rev. ' + o.revisione : '') : T.bozza }),
-          o.prova ? el('span', { class: 'chip info', text: T.prova }) : null),
-        el('td', null, o.cliente || '—', o.titolo ? el('span', { class: 'titolo', text: o.titolo }) : null),
-        el('td', { text: nomeSocieta(o.societa_id) }),
-        el('td', { text: nomeCognome(o.commerciale) || '—' }),
-        el('td', { class: 'num' }, soldi(o.totale, o.valuta),
-          o.senza_prezzo > 0 ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.senza_prezzo(o.senza_prezzo) })) : null),
-        el('td', { class: 'num' }, pct(o.sconto_pct),
-          o.segnala ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.sconto_alto })) : null,
-          o.voci_modificate > 0 ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.voci_modificate(o.voci_modificate) })) : null),
-        el('td', null, etichettaStato(o.stato),
-          o.da_approvare ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.da_approvare })) : null,
-          o.oltre_validita ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.oltre_validita })) : null,
-          o.pipedrive_da_fare ? el('span', { class: 'sotto' }, el('span', { class: 'chip warn', text: T.pd_da_aggiornare })) : null),
-        el('td', { class: 'num', text: data(o.aggiornata_il) }));
-    }));
-    metti(box,
-      el('div', { class: 'tabella-box' },
-        el('table', null,
-          el('thead', null, el('tr', null,
-            el('th', { text: T.col_offerta }), el('th', { text: T.col_cliente }), el('th', { text: T.col_societa }),
-            el('th', { text: T.col_commerciale }), el('th', { class: 'num', text: T.col_totale }),
-            el('th', { class: 'num', text: T.col_sconto }), el('th', { text: T.col_stato }),
-            el('th', { class: 'num', text: T.col_aggiornata }))),
-          tbody)),
-      el('p', { class: 'conta-righe', text: righe.length >= LIMITE_ELENCO ? T.solo_ultime(LIMITE_ELENCO) : T.quante(righe.length) }));
+  const chiuso = stato => stato === 'won' || stato === 'lost';
+  function rigaElenco({ o, p }) {
+    const verso = indirizzo(o.id, p.passo);
+    const codice = o.codice ? o.codice + (o.revisione > 1 ? ' rev. ' + o.revisione : '') : null;
+    const chip = (testo, classe) => el('span', { class: 'chip ' + classe, text: testo });
+    return el('tr', { class: 'cliccabile', onclick: e => { if (!e.target.closest('a')) vai(verso); } },
+      el('td', null,
+        el('a', { class: 'nome-off', href: verso, text: o.cliente || o.titolo || T.senza_cliente }),
+        el('span', { class: 'titolo', text: [o.cliente ? o.titolo : null, codice].filter(Boolean).join(' · ') })),
+      el('td', null, etichettaStato(o.stato),
+        o.stato === 'bozza' && o.revisione > 0 ? el('span', { class: 'sotto', text: T.passo_revisione(o.revisione + 1) }) : null,
+        o.stato === 'bozza' && chiuso(o.deal_stato) ? el('span', { class: 'sotto' }, chip(T['deal_' + o.deal_stato], o.deal_stato === 'won' ? 'ok' : 'neg')) : null,
+        o.prova ? el('span', { class: 'sotto' }, chip(T.prova, 'info')) : null),
+      el('td', null, el('span', { class: 'prossimo' + (p.warn ? ' warn' : '') + (p.spento ? ' spento' : ''), text: p.testo }),
+        p.altre > 0 ? el('span', { class: 'sotto', text: T.passo_altre(p.altre) }) : null),
+      el('td', { class: 'via' }, nomeCognome(o.commerciale) || '—', el('span', { class: 'sotto', text: nomeSocieta(o.societa_id) })),
+      el('td', { class: 'num' }, soldi(o.totale, o.valuta),
+        o.segnala ? el('span', { class: 'sotto' }, chip(T.sconto_pct_alto(pct(o.sconto_pct)), 'warn')) : null,
+        o.voci_modificate > 0 ? el('span', { class: 'sotto' }, chip(T.voci_modificate(o.voci_modificate), 'info')) : null));
   }
 
   // ------------------------------------------------------------------ nuova offerta
+  // L'elenco di tutti i deal aperti delle società di chi guarda: si filtra e si cerca qui, senza altre chiamate a Pipedrive.
+  // Un clic sul deal crea la bozza con i suoi dati: si controllano nel primo passo della bozza.
 
-  // Lo stato resta fra un disegno e l'altro (cambio di lingua della pagina, ritorno dalla scheda).
+  const DEAL_PER_VOLTA = 50;
+  // Lo stato resta fra un disegno e l'altro (cambio di lingua della pagina, ritorno dalla scheda). «deal»: null = da leggere.
   let N = null;
-  function azzeraNuova() { N = { testo: '', risultati: null, scelto: null, dettaglio: null, giaFatte: [], errore: '' }; }
+  function azzeraNuova() { N = { testo: '', societa_id: '', deal: null, troppi: false, mostra: DEAL_PER_VOLTA, fatte: null, prova: false }; }
 
   function vistaNuova() {
     const mio = ++giro;
     if (!N) azzeraNuova();
     if (!(io.societa || []).length) { vai('#/'); return; }
+    let creo = false, leggo = false;
     const input = el('input', { type: 'search', placeholder: T.cerca_deal_ph, 'aria-label': T.cerca_deal_ph,
-      maxlength: 100, value: N.testo, autocomplete: 'off' });
-    const bCerca = el('button', { class: 'btn primary', type: 'submit', text: T.cerca });
-    const msgCerca = el('p', { class: 'msg' });
-    const risultati = el('div', { class: 'risultati' });
-    const passo2 = el('div');
-
-    const form = el('form', { class: 'ricerca', role: 'search' }, input, bCerca);
-    form.addEventListener('submit', async e => {
-      e.preventDefault();
-      const t = input.value.trim();
-      N.testo = t;
-      if (t.length < 2) { msgCerca.className = 'msg err'; msgCerca.textContent = T.cerca_corto; return; }
-      msgCerca.className = 'msg'; msgCerca.textContent = T.cerco;
-      bCerca.disabled = true;
-      try {
-        const r = await pipedrive({ azione: 'cerca', testo: t });
-        if (mio !== giro) return;
-        N.risultati = (r && r.deal) || [];
-        msgCerca.textContent = '';
-        disegnaRisultati();
-      } catch (err) {
-        if (mio !== giro) return;
-        msgCerca.className = 'msg err'; msgCerca.textContent = testoErrore(err);
-      } finally { bCerca.disabled = false; }
-    });
-
-    function disegnaRisultati() {
-      if (N.risultati === null) { metti(risultati); return; }
-      if (!N.risultati.length) { metti(risultati, el('p', { class: 'vuoto', text: T.nessun_deal })); return; }
-      metti(risultati,
-        el('div', { class: 'tabella-box' }, el('table', null,
-          el('thead', null, el('tr', null,
-            el('th', { text: T.col_deal }), el('th', { text: T.col_pipeline }), el('th', { class: 'num', text: T.col_valore }),
-            el('th', { text: T.col_titolare }), el('th', { class: 'num', text: T.col_aggiornato }), el('th'))),
-          el('tbody', null, N.risultati.map(d => el('tr', {
-            class: 'cliccabile' + (N.scelto === d.deal_id ? ' scelto' : ''),
-            onclick: e => { if (!e.target.closest('a, button')) scegli(d.deal_id); } },
-            el('td', null, d.titolo || '—', d.organizzazione ? el('span', { class: 'sotto', text: d.organizzazione }) : null),
-            el('td', null, d.pipeline || '—', d.fase ? el('span', { class: 'sotto', text: d.fase }) : null),
-            el('td', { class: 'num', text: d.valore ? soldi(d.valore, d.valuta) : '—' }),
-            el('td', { text: d.titolare || '—' }),
-            el('td', { class: 'num', text: data(d.aggiornato) }),
-            el('td', { class: 'azioni' },
-              el('button', { class: 'btn piccolo', type: 'button', text: T.scegli_deal, onclick: () => scegli(d.deal_id) }))))))),
-        N.risultati.length >= 25 ? el('p', { class: 'conta-righe', text: T.troppi_deal }) : null);
+      maxlength: 200, value: N.testo, autocomplete: 'off' });
+    const selSoc = io.societa.length > 1 ? el('select', { class: 'filtro', 'aria-label': T.filtro_societa },
+      el('option', { value: '', text: T.tutte_le_societa }), io.societa.map(s => el('option', { value: s.id, text: s.nome }))) : null;
+    if (selSoc) {
+      selSoc.value = N.societa_id;
+      selSoc.addEventListener('change', () => { N.societa_id = selSoc.value; N.mostra = DEAL_PER_VOLTA; disegna(); });
     }
+    const msg = el('p', { class: 'msg', role: 'status' });
+    const elenco = el('div', { class: 'risultati' });
+    const prova = el('input', { type: 'checkbox', checked: N.prova });
+    prova.addEventListener('change', () => { N.prova = prova.checked; });
+    const scrivi = (t, err) => { msg.textContent = t || ''; msg.className = 'msg' + (err ? ' err' : ''); };
+    input.addEventListener('input', () => { N.testo = input.value; N.mostra = DEAL_PER_VOLTA; disegna(); });
 
-    async function scegli(dealId) {
-      N.scelto = dealId;
-      N.dettaglio = null;
-      N.errore = '';
-      disegnaRisultati();
-      metti(passo2, el('div', { class: 'card' }, el('p', { class: 'carica', text: T.leggo_deal })));
-      try {
-        const [d, gia] = await Promise.all([
-          pipedrive({ azione: 'leggi', deal_id: Number(dealId) }),
-          rpc('offerte_elenco', { filtri: { deal_id: Number(dealId) } }).catch(() => []),
-        ]);
-        if (mio !== giro || N.scelto !== dealId) return;
-        N.dettaglio = d;
-        N.giaFatte = gia || [];
-      } catch (err) {
-        if (mio !== giro || N.scelto !== dealId) return;
-        N.errore = testoErrore(err);
+    // Si cerca per parole, senza badare ad accenti e maiuscole, in titolo, azienda, titolare e pipeline; un numero o il
+    // link del deal trovano quel deal.
+    function trovati() {
+      const t = N.testo.trim(), link = (t.match(/\/deal\/(\d+)/) || [])[1], parole = normale(t).split(/\s+/).filter(Boolean);
+      return N.deal.filter(d => (!N.societa_id || d.societa_id === N.societa_id) && (link ? d.deal_id === Number(link)
+        : t === String(d.deal_id) || parole.every(w => normale([d.titolo, d.organizzazione, d.titolare, d.pipeline].join(' ')).includes(w))));
+    }
+    const rileggi = () => el('button', { class: 'btn link', type: 'button', text: T.deal_rileggi, onclick: () => leggi() });
+
+    function disegna() {
+      if (!N.deal) { metti(elenco, leggo ? el('p', { class: 'carica', text: T.carico_deal }) : null); return; }
+      const lista = trovati(), visibili = lista.slice(0, N.mostra);
+      if (!lista.length) {
+        metti(elenco, el('p', { class: 'vuoto', text: N.deal.length ? T.nessun_deal_filtro : T.nessun_deal }), el('p', { class: 'conta-righe' }, T.deal_non_trovi + ' ', rileggi()));
+        return;
       }
-      disegnaPasso2();
-      passo2.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      metti(elenco,
+        el('div', { class: 'tabella-box' }, el('table', { class: 'elenco' },
+          el('thead', null, el('tr', null, el('th', { text: T.col_deal }), el('th', { class: 'via', text: T.col_pipeline }),
+            el('th', { class: 'via', text: T.col_titolare }), el('th', { class: 'num via', text: T.col_valore }), el('th'))),
+          el('tbody', null, visibili.map(rigaDeal)))),
+        lista.length > visibili.length ? el('p', { class: 'altri-deal' }, el('button', { class: 'btn', type: 'button', text: T.deal_altri(Math.min(DEAL_PER_VOLTA, lista.length - visibili.length)),
+          onclick: () => { const n = N.mostra; N.mostra += DEAL_PER_VOLTA; disegna(); const b = elenco.querySelectorAll('tbody .btn')[n]; if (b) b.focus(); } })) : null,
+        el('p', { class: 'conta-righe' }, T.deal_quanti(lista.length) + ' ', N.troppi ? T.troppi_deal + ' ' : null, T.deal_non_trovi + ' ', rileggi()));
     }
+    function rigaDeal(d) {
+      const fatte = (N.fatte && N.fatte.get(d.deal_id)) || [];
+      const b = el('button', { class: 'btn', type: 'button', text: T.crea_offerta, disabled: creo, onclick: () => crea(d, b) });
+      return el('tr', null,
+        el('td', null, el('span', { class: 'nome-off', text: d.organizzazione || d.titolo || '—' }),
+          d.organizzazione && d.titolo ? el('span', { class: 'titolo', text: d.titolo }) : null,
+          fatte.length ? el('span', { class: 'sotto' }, T.gia_fatte_breve(fatte.length) + ' ', linkOfferte(fatte)) : null),
+        el('td', { class: 'via' }, d.fase || '—', el('span', { class: 'sotto', text: d.pipeline || '' })),
+        el('td', { class: 'via' }, d.titolare || '—', d.aggiornato ? el('span', { class: 'sotto', text: T.aggiornato_il(data(d.aggiornato)) }) : null),
+        el('td', { class: 'num via', text: d.valore ? soldi(d.valore, d.valuta) : '—' }),
+        el('td', { class: 'azioni' }, b));
+    }
+    const linkOfferte = (lista, prima) => lista.map((o, i) => [i ? ', ' : '', el('a', { href: indirizzo(o.id), onclick: prima,
+      text: (o.codice ? o.codice + ' · ' : '') + (T['stato_' + o.stato] || o.stato).toLowerCase() })]);
 
-    function disegnaPasso2() {
-      if (N.errore) { metti(passo2, el('div', { class: 'card' }, el('p', { class: 'msg err', text: N.errore }))); return; }
-      const d = N.dettaglio;
-      if (!d) { metti(passo2); return; }
-      const dl = d.deal || {};
-      const scelta = sceltaSocieta({ societa_id: societa(d.societa_id) ? d.societa_id : null },
-        (d.cliente || {}).paese, dl.valuta);
-      const cli = campiCliente(d.cliente, null);
-      const dest = sceltaDestinatario(d.persone, d.destinatario);
-      const titolo = el('input', { type: 'text', maxlength: 200, value: dl.titolo || '' });
-      const prova = el('input', { type: 'checkbox' });
-      const msg = el('p', { class: 'msg', role: 'status' });
-      const bCrea = el('button', { class: 'btn primary', type: 'submit', text: T.crea_bozza });
-
-      const form2 = el('form', { class: 'card', novalidate: true },
-        el('div', { class: 'passo' }, el('span', { class: 'numero', text: '2' }), el('h2', { text: T.passo2 })),
-        N.giaFatte.length ? el('div', { class: 'gia-fatte' }, T.gia_fatte(N.giaFatte.length), ' ',
-          N.giaFatte.map((o, i) => [i ? ', ' : '', el('a', { href: '#/offerta/' + o.id,
-            text: (o.codice ? o.codice + ' · ' + (T['stato_' + o.stato] || o.stato).toLowerCase() : T.bozza) +
-              ' · ' + data(o.aggiornata_il) })])) : null,
-        el('h3', { class: 'sottotitolo', text: T.il_deal }),
-        el('dl', { class: 'dati' },
-          dato(T.col_deal, dl.titolo || '—', el('span', { class: 'sotto' }, linkPipedrive(d.deal_id))),
-          dato(T.col_pipeline, dl.pipeline || '—', dl.fase ? el('span', { class: 'sotto', text: dl.fase }) : null),
-          dato(T.col_titolare, dl.titolare || '—', dl.titolare_email ? el('span', { class: 'sotto', text: dl.titolare_email }) : null),
-          dato(T.col_valore, dl.valore ? soldi(dl.valore, dl.valuta) : '—')),
-        el('h3', { class: 'sottotitolo', text: T.chi_emette }),
-        el('div', { class: 'modulo' }, scelta.nodi),
-        el('h3', { class: 'sottotitolo', text: T.il_cliente }),
-        el('div', { class: 'modulo' }, cli.nodi),
-        el('h3', { class: 'sottotitolo', text: T.a_chi_va }),
-        el('div', { class: 'modulo' }, (d.persone || []).length ? dest.nodo : el('p', { class: 'vuoto largo', text: T.nessuna_persona })),
-        el('h3', { class: 'sottotitolo', text: T.l_offerta }),
-        el('div', { class: 'modulo' },
-          campo(T.titolo_offerta, titolo, T.titolo_aiuto, 'largo'),
-          el('label', { class: 'campo spunta largo' }, prova, T.offerta_prova)),
-        el('div', { class: 'azioni-modulo' }, bCrea,
-          el('button', { class: 'btn', type: 'button', text: T.annulla, onclick: () => { azzeraNuova(); vai('#/'); } }), msg));
-
-      form2.addEventListener('submit', async e => {
-        e.preventDefault();
-        const v = scelta.valori();
-        if (!v.societa_id) { msg.className = 'msg err'; msg.textContent = T.scegli_societa; return; }
-        const dati = Object.assign({}, v, {
-          deal_id: Number(d.deal_id), deal: dl, titolo: pulito(titolo.value) || null,
-          cliente: cli.cliente(), cliente_finale: cli.clienteFinale(),
-          destinatario: senzaPrincipale(dest.scelto()), prova: prova.checked });
-        msg.className = 'msg'; msg.textContent = T.creo;
-        bCrea.disabled = true;
-        try {
-          const o = await rpc('offerta_crea', { dati });
-          azzeraNuova();
-          cacheOfferta = o;
-          avviso(T.bozza_creata);
-          vai('#/offerta/' + o.id);
-        } catch (err) {
-          msg.className = 'msg err'; msg.textContent = testoErrore(err);
-          bCrea.disabled = false;
+    async function crea(d, b) {
+      if (creo) return;
+      creo = true;
+      const occupa = si => { creo = si; elenco.querySelectorAll('td.azioni .btn').forEach(x => { x.disabled = si; }); };
+      occupa(true);
+      b.textContent = T.creo;
+      scrivi('');
+      try {
+        const [x, gia] = await Promise.all([
+          pipedrive({ azione: 'leggi', deal_id: Number(d.deal_id) }),
+          rpc('offerte_elenco', { filtri: { deal_id: Number(d.deal_id) } }),
+        ]);
+        if (mio !== giro) return;
+        if ((gia || []).length && !await conferma(T.gia_titolo, chiudi => el('p', null, T.gia_fatte(gia.length), ' ',
+          linkOfferte(gia, () => chiudi(false)), '. ', T.gia_domanda), T.gia_crea, 'primary')) {
+          if (mio === giro) { occupa(false); b.textContent = T.crea_offerta; }
+          return;
         }
-      });
-      metti(passo2, form2);
+        if (mio !== giro) return;
+        const s = societa(x.societa_id), dl = x.deal || {};
+        if (!s) throw new Errore('societa_non_abilitata');
+        // chiuso in Pipedrive dopo che l'elenco era stato letto: esce dall'elenco
+        if (chiuso(x.stato)) { N.deal = N.deal.filter(y => y.deal_id !== d.deal_id); creo = false; disegna(); throw new Errore('deal_chiuso'); }
+        const l = linguaProposta(s, (x.cliente || {}).paese);
+        const o = await rpc('offerta_crea', { dati: {
+          societa_id: s.id, lingua: l, valuta: valutaProposta(s, l, dl.valuta), deal_id: Number(x.deal_id), deal: dl,
+          titolo: dl.titolo || null, cliente: x.cliente || {}, cliente_finale: null,
+          destinatario: senzaPrincipale((x.persone || []).find(p => p.principale) || x.destinatario), prova: N.prova } });
+        azzeraNuova();
+        cacheOfferta = o;
+        avviso(T.bozza_creata);
+        vai(indirizzo(o.id, 'cliente'));
+      } catch (err) {
+        if (mio !== giro) return;
+        occupa(false);
+        b.textContent = T.crea_offerta;
+        scrivi(testoErrore(err), true);
+      }
     }
 
     metti($('app'),
       el('div', { class: 'sezione-testa' },
-        el('div', null, el('h1', { text: T.nuova_offerta }), el('p', { class: 'spiega', text: T.nuova_spiega })),
+        el('div', null, el('h1', { text: T.nuova_titolo }), el('p', { class: 'spiega', text: T.nuova_spiega })),
         el('div', { class: 'strumenti' },
           el('button', { class: 'btn', type: 'button', text: T.torna_elenco, onclick: () => vai('#/') }))),
-      el('div', { class: 'card' },
-        el('div', { class: 'passo' }, el('span', { class: 'numero', text: '1' }), el('h2', { text: T.passo1 })),
-        form, msgCerca, risultati),
-      passo2);
-    disegnaRisultati();
-    disegnaPasso2();
-    if (!N.dettaglio) input.focus();
+      el('div', { class: 'card' }, el('div', { class: 'ricerca' }, input, selSoc),
+        el('label', { class: 'campo spunta spunta-prova' }, prova, T.offerta_prova), msg, elenco));
+    // I deal aperti. Se l'elenco c'è già (ritorno sulla pagina), resta visibile mentre si rilegge.
+    async function leggi() {
+      if (leggo || creo) return;
+      const n = N;
+      leggo = true;
+      if (!n.deal) disegna();   // con l'elenco già a video non si tocca niente finché non arriva quello nuovo
+      try {
+        const r = await pipedrive({ azione: 'aperti' });
+        n.deal = (r && r.deal) || []; n.troppi = !!(r && r.troppi);
+        if (mio === giro) scrivi('');
+      } catch (e) {
+        if (mio === giro) {
+          scrivi(testoErrore(e), true);
+          msg.append(' ', el('button', { class: 'btn link', type: 'button', text: T.riprova, onclick: () => leggi() }));
+        }
+      }
+      leggo = false;
+      if (mio === giro && n === N && !creo) disegna();
+    }
+    if (N.deal) disegna(); else leggi();
+    suRitorno = leggi;
+    input.focus();
+    // le offerte già fatte su ciascun deal
+    if (N.fatte === null) {
+      const n = N;
+      rpc('offerte_elenco', { filtri: {} }).then(l => {
+        n.fatte = new Map();
+        for (const o of l || []) n.fatte.set(o.deal_id, (n.fatte.get(o.deal_id) || []).concat(o));
+        if (mio === giro && n === N && !creo) disegna();
+      }, () => {});
+    }
   }
 
   // ------------------------------------------------------------------ scheda dell'offerta
 
   let cacheOfferta = null;
+  // modifiche rimaste fuori perché l'accesso è scaduto: si rimettono appena la stessa persona rientra
+  let recupero = null;
 
   async function vistaOfferta(id) {
+    lasciaBozza();
+    suRitorno = null;
     const mio = ++giro;
+    const sezione = (location.hash.match(INDIRIZZO) || [])[2];
+    const errore = (testo, riprova) => metti($('app'), el('div', { class: 'card' }, el('p', { class: 'msg err', text: testo }),
+      el('div', { class: 'azioni-modulo' },
+        riprova ? el('button', { class: 'btn primary', type: 'button', text: T.riprova, onclick: riprova }) : null,
+        el('button', { class: 'btn', type: 'button', text: T.torna_elenco, onclick: () => vai('#/') }))));
     let o = cacheOfferta && cacheOfferta.id === id ? cacheOfferta : null;
     cacheOfferta = null;
     if (!o) {
       metti($('app'), el('p', { class: 'carica', text: T.carico }));
       try { o = await rpc('offerta_leggi', { p_id: id }); }
       catch (e) {
-        if (mio !== giro) return;
-        metti($('app'),
-          el('div', { class: 'card' }, el('p', { class: 'msg err', text: testoErrore(e) }),
-            el('button', { class: 'btn', type: 'button', text: T.torna_elenco, onclick: () => vai('#/') })));
+        if (mio === giro) errore(testoErrore(e), e.codice === 'offerta_non_trovata' ? null : () => vistaOfferta(id));
         return;
       }
       if (mio !== giro) return;
     }
-    // Il listino dà nomi, descrizioni, unità e prezzi delle voci. Per modificare una bozza è indispensabile;
-    // per leggere un'offerta emessa, senza listino si mostra il codice.
-    if (!LISTINO) {
-      try { await caricaListino(); }
-      catch (e) {
-        if (mio !== giro) return;
-        if (o.stato === 'bozza') {
-          metti($('app'), el('div', { class: 'card' },
-            el('p', { class: 'msg err', text: T.err_listino_non_caricato }),
-            el('div', { class: 'azioni-modulo' },
-              el('button', { class: 'btn primary', type: 'button', text: T.riprova, onclick: () => { cacheOfferta = o; vistaOfferta(o.id); } }),
-              el('button', { class: 'btn', type: 'button', text: T.torna_elenco, onclick: () => vai('#/') }))));
-          return;
-        }
-      }
+    if (recupero && recupero.id === id) {
+      const r = recupero;
+      recupero = null;
+      if (o.stato === 'bozza' && r.modifiche === o.modifiche && r.chi === io.utente.email) {
+        try { o = await rpc('offerta_salva', { p_id: id, p_modifiche: r.modifiche, dati: r.dati }); avviso(T.recuperate); }
+        catch (e) { avviso(T.non_recuperate, true); }
+      } else avviso(T.non_recuperate, true);
       if (mio !== giro) return;
     }
-    disegnaOfferta(o, mio);
+    // Il listino dà nomi, descrizioni, unità e prezzi delle voci. Per modificare una bozza è indispensabile;
+    // per leggere un'offerta emessa, senza listino si mostra il codice.
+    const conLink = o.stato !== 'bozza' && o.pipedrive_previsto && o.revisione > 0;
+    const [listino, link] = await Promise.all([
+      LISTINO ? true : caricaListino().then(() => true, () => false),
+      conLink ? rpc('offerta_link', { p_id: id }).catch(() => null) : null,
+    ]);
+    if (mio !== giro) return;
+    if (o.stato !== 'bozza') { disegnaEmessa(o, mio, sezione, link); return; }
+    if (!listino) { errore(T.err_listino_non_caricato, () => { cacheOfferta = o; vistaOfferta(id); }); return; }
+    disegnaBozza(o, mio, sezione);
   }
 
   // ------------------------------------------------------------------ listino
@@ -648,70 +793,25 @@
 
   // I campi numerici sono di testo: virgola o punto, al massimo 2 decimali, niente separatori delle migliaia.
   function leggiNumero(s) {
-    const t = String(s === null || s === undefined ? '' : s).trim().replace(',', '.');
+    let t = String(s === null || s === undefined ? '' : s).replace(/[\s'’]/g, '');
     if (t === '') return null;
+    // migliaia: «2.300», «2.300,50», «2,300.50». I decimali sono al massimo due, quindi tre cifre dopo il segno sono migliaia.
+    if (/^[1-9]\d{0,2}(\.\d{3})+(,\d{1,2})?$/.test(t)) t = t.replace(/\./g, '');
+    else if (/^[1-9]\d{0,2}(,\d{3})+(\.\d{1,2})?$/.test(t)) t = t.replace(/,/g, '');
+    t = t.replace(',', '.');
     return /^\d{1,9}(\.\d{1,2})?$/.test(t) ? Number(t) : NaN;
   }
   const valido = (n, min, max) => n !== null && !isNaN(n) && n >= min && n <= max;
   const testoNumero = n => (n === null || n === undefined || n === '' ? '' : String(Number(n)).replace('.', lingua === 'it' ? ',' : '.'));
 
-  // ------------------------------------------------------------------ disegno della scheda
+  // ------------------------------------------------------------------ dati in sola lettura
 
-  function disegnaOfferta(o, mio) {
-    const bozza = o.stato === 'bozza';
-    const titoloPagina = o.codice ? o.codice + (o.revisione > 1 ? ' rev. ' + o.revisione : '') : T.bozza;
-    const b = bozza ? schedaBozza(o, mio) : null;
-    const ultima = ultimaRevisione(o);
-    const strumenti = [el('button', { class: 'btn', type: 'button', text: T.torna_elenco, onclick: () => vai('#/') })];
-    // offerta emessa: il PDF vero; bozza: l'anteprima con i dati della pagina
-    if (!bozza && ultima && ultima.pdf) {
-      strumenti.push(el('button', { class: 'btn', type: 'button', text: T.scarica_pdf, onclick: () => scaricaFile(ultima.file_pdf) }));
-    } else {
-      strumenti.push(el('button', { class: 'btn', type: 'button', text: T.anteprima, onclick: () => apriAnteprima(b ? b.corrente() : daSalvata(o)) }));
-    }
-    if (bozza && o.revisione > 0) {
-      strumenti.push(el('button', { class: 'btn neg', type: 'button', text: T.annulla_revisione, onclick: ev => ripristina(o, mio, ev.target) }));
-    }
-    if (['emessa', 'rifiutata', 'scaduta'].includes(o.stato)) {
-      strumenti.push(el('button', { class: 'btn primary', type: 'button', text: T.nuova_revisione, onclick: ev => rivedi(o, mio, ev.target) }));
-    }
-    if (bozza && o.revisione === 0) {
-      strumenti.push(el('button', { class: 'btn neg', type: 'button', text: T.elimina_bozza, onclick: async ev => {
-        if (!await conferma(T.elimina_titolo, T.elimina_testo, T.elimina_bozza)) return;
-        ev.target.disabled = true;
-        try {
-          await rpc('offerta_elimina', { p_id: o.id });
-          inSospeso = () => false;
-          avviso(T.bozza_eliminata); vai('#/');
-        } catch (err) { ev.target.disabled = false; avviso(testoErrore(err), true); }
-      } }));
-    }
-
-    metti($('app'),
-      el('div', { class: 'sezione-testa' },
-        el('div', null,
-          el('div', { class: 'intestazione-offerta' }, el('h1', { text: titoloPagina }), etichettaStato(o.stato),
-            o.prova ? el('span', { class: 'chip info', text: T.prova }) : null),
-          el('p', { class: 'spiega', text: [o.titolo, (o.cliente || {}).nome].filter(Boolean).join(' · ') })),
-        el('div', { class: 'strumenti' }, strumenti)),
-      bozza && o.revisione > 0 ? el('p', { class: 'gia-fatte', text: T.revisione_aperta(o.revisione + 1) }) : null,
-      bozza ? null : schedaEsito(o, mio),
-      bozza || !ultima ? null : schedaDocumenti(o, mio),
-      bozza || !ultima ? null : schedaLink(o, mio),
-      bozza ? b.dati.nodo : schedaLettura(o),
-      schedaDeal(o, o.deal || {}),
-      bozza ? b.progetto.nodo : schedaProgettoLettura(o),
-      bozza ? b.righe.nodo : schedaRighe(o),
-      bozza ? b.approvazione : null,
-      bozza && ultima ? schedaDocumenti(o, mio) : null,
-      bozza && ultima ? schedaLink(o, mio) : null,
-      el('p', { class: 'conta-righe', text: T.storia(dataOra(o.creata_il), nomeCognome(o.creata_da) || '—', dataOra(o.aggiornata_il)) }),
-      bozza ? b.barra : null);
+  function schedaDeal(o) {
+    return el('div', { class: 'card' }, el('h2', { text: T.deal_pipedrive }), datiDeal(o));
   }
-
-  function schedaDeal(o, dl) {
-    return el('div', { class: 'card' },
-      el('h2', { text: T.deal_pipedrive }),
+  function datiDeal(o) {
+    const dl = o.deal || {};
+    return [
       el('dl', { class: 'dati' },
         dato(T.col_deal, dl.titolo || '—', el('span', { class: 'sotto' }, linkPipedrive(o.deal_id))),
         dato(T.col_pipeline, dl.pipeline || '—', dl.fase ? el('span', { class: 'sotto', text: dl.fase }) : null),
@@ -719,7 +819,7 @@
         dato(T.col_valore, dl.valore ? soldi(dl.valore, dl.valuta) : '—'),
         dato(T.commerciale, nomeCognome(o.commerciale) || '—',
           o.commerciale && o.commerciale.email ? el('span', { class: 'sotto', text: o.commerciale.email }) : null)),
-      el('p', { class: 'nota-campo', text: T.dati_al_momento }));
+      el('p', { class: 'nota-campo', text: T.dati_al_momento })];
   }
 
   // ------------------------------------------------------------------ offerte emesse: sola lettura
@@ -828,165 +928,448 @@
     ];
   }
 
-  // ------------------------------------------------------------------ bozza: tre parti e un solo «Salva»
-  // Si mandano solo i campi cambiati, con il contatore delle modifiche:
-  // se intanto un'altra persona ha salvato, il database rifiuta e si ricarica.
+  // ------------------------------------------------------------------ bozza: quattro passi, si salva da sola
+  // Si mandano solo i campi cambiati, con il contatore delle modifiche: se intanto un'altra persona ha salvato, il
+  // database rifiuta e si ricarica. La pagina non si ridisegna dopo un salvataggio: il cursore resta dov'è.
 
-  function schedaBozza(o, mio) {
+  const ATTESA = 2500, MASSIMA = 20000, RIPROVA = 10000;   // millisecondi: dall'ultimo tasto, dalla prima modifica, dopo un errore di rete
+
+  // Che cosa è cambiato rispetto all'ultimo salvataggio. «errori()» dà i messaggi per campo: un campo sbagliato
+  // resta fuori dal salvataggio, gli altri si salvano lo stesso.
+  function sorveglia(valori, errori) {
+    const base = {};
+    for (const [k, v] of Object.entries(valori())) base[k] = JSON.stringify(v);
+    const cambiati = () => {
+      const d = {};
+      for (const [k, v] of Object.entries(valori())) if (JSON.stringify(v) !== base[k]) d[k] = v;
+      return d;
+    };
+    return {
+      cambiati,
+      controlla: () => Object.values(errori()).flat(),
+      salvabili() {
+        const d = cambiati(), e = errori();
+        for (const k of Object.keys(d)) if (e[k] && e[k].length) delete d[k];
+        return { dati: d, fatto: () => { for (const k of Object.keys(d)) base[k] = JSON.stringify(d[k]); } };
+      },
+    };
+  }
+
+  function disegnaBozza(o, mio, sezione) {
     const dati = editorDati(o, mio);
     const progetto = editorProgetto(o);
     const righe = editorRighe(o, { societa: () => dati.valori().societa_id, lingua: () => dati.valori().lingua,
-      valuta: () => dati.valori().valuta });
-    const ai = pannelloAI(o, mio, dati, progetto, righe);
-    progetto.nodo.insertBefore(ai.nodo, progetto.nodo.querySelector('.modulo'));
-    const msg = el('p', { class: 'msg', role: 'status' });
-    const stato = el('span', { class: 'non-salvate' });
-    const bSalva = el('button', { class: 'btn primary', type: 'button', text: T.salva_modifiche });
-    const bEmetti = el('button', { class: 'btn primary', type: 'button', text: T.emetti });
-    const perEmettere = el('span', { class: 'aiuto per-emettere' });
-    const manca = mancanze(o);
-    const cambiati = () => Object.assign({}, dati.cambiati(), progetto.cambiati(), righe.cambiati());
-    const nonSalvate = () => Object.keys(cambiati()).length > 0;
-    let conflitto = false;
-    function segna() {
-      const n = Object.keys(cambiati()).length;
-      bSalva.disabled = !n || conflitto;
-      stato.textContent = n ? T.non_salvate : '';
-      // si emette quello che è salvato: con modifiche in sospeso, o con qualcosa che manca, il pulsante è spento
-      bEmetti.disabled = n > 0 || conflitto || manca.length > 0;
-      perEmettere.textContent = n ? T.emetti_prima_salva : manca.length ? T.per_emettere + manca.join('; ') + '.' : '';
-      if (!conflitto) { msg.textContent = ''; msg.className = 'msg'; }
-    }
-    dati.suModifica(segna);
-    progetto.suModifica(segna);
-    righe.suModifica(segna);
-    dati.suCambioSocieta(() => righe.ridisegna());   // nomi, valute e prezzi delle voci seguono lingua e valuta
-    inSospeso = nonSalvate;
-    segna();
-    bEmetti.addEventListener('click', async () => {
-      if (nonSalvate() || manca.length) return;
-      if (!await conferma(T.emetti_titolo, T.emetti_testo(o.revisione + 1, o.prova, o.pipedrive_previsto), T.emetti, 'primary')) return;
-      emetti(o, mio);
-    });
-
-    bSalva.addEventListener('click', async () => {
-      const d = cambiati();
-      if (!Object.keys(d).length) return;
-      const errori = [...dati.controlla(), ...progetto.controlla(), ...righe.controlla()];
-      if (errori.length) {
-        msg.className = 'msg err';
-        msg.textContent = errori[0] + (errori.length > 1 ? ' ' + T.altri_errori(errori.length - 1) : '');
-        return;
-      }
-      bSalva.disabled = true;
-      msg.className = 'msg'; msg.textContent = T.salvo;
-      const attesi = righe.conti();
-      try {
-        const nuova = await rpc('offerta_salva', { p_id: o.id, p_modifiche: o.modifiche, dati: d });
-        if (mio !== giro) return;
-        inSospeso = () => false;
-        // i conti della pagina e quelli del database devono coincidere al centesimo
-        const tot = nuova && nuova.totali;
-        if (tot && Math.round(Number(tot.totale) * 100) !== Math.round(attesi.totale * 100)) {
-          console.error('Totale diverso fra pagina e database', attesi.totale, tot.totale);
-        }
-        avviso(T.salvata);
-        disegnaOfferta(nuova, mio);
-      } catch (err) {
-        if (mio !== giro) return;
-        msg.className = 'msg err';
-        msg.textContent = testoErrore(err);
-        if (err.codice === 'modificata_da_altri') {
-          conflitto = true;
-          msg.append(' ', el('button', { class: 'btn link', type: 'button', text: T.ricarica, onclick: () => { inSospeso = () => false; vistaOfferta(o.id); } }));
-        } else bSalva.disabled = false;
-        bEmetti.disabled = true;
-      }
-    });
-
+      valuta: () => dati.valori().valuta, salvaPrima });
+    const parti = [dati, progetto, righe];
+    const cambiato = () => parti.some(p => Object.keys(p.cambiati()).length > 0);
+    // quello che manca più i campi scritti male, che restano fuori dal salvataggio
+    const problemi = (c, t) => [[dati, 'voci'], [righe, 'voci'], [progetto, 'testi']]
+      .flatMap(([p, dove]) => p.controlla().map(testo => ({ c: 'correggere', testo, dove }))).concat(mancanze(c, t));
+    // l'offerta com'è ora nella pagina, anche se non ancora salvata
     const corrente = () => Object.assign({}, o, dati.valori(),
       { testi: progetto.valori(), righe: righe.perAnteprima(), sconto_finale: righe.scontoFinale() });
-    const barra = el('div', { class: 'barra-salva' },
-      bSalva, bEmetti,
-      el('button', { class: 'btn', type: 'button', text: T.anteprima, onclick: () => apriAnteprima(corrente()) }),
-      stato, msg, perEmettere);
-    const approvazione = (o.approvazione || {}).serve ? schedaApprovazione(o, mio, nonSalvate) : null;
-    return { dati, progetto, righe, barra, corrente, approvazione };
+
+    // ---- salvataggio
+    let timer = null, primaModifica = 0, incorso = null, salvando = false, errore = null, chiusa = false;
+    let fermo = null;          // «conflitto»: qualcun altro ha salvato; «approvata»: salvare toglie l'approvazione
+    let okPerdere = false;     // il commerciale ha detto di salvare anche se serve un nuovo OK
+    let salvataAlle = null;
+    const statoSalva = el('span', { class: 'salvato', role: 'status' });
+    const boxFermo = el('div');
+
+    function salva() {
+      clearTimeout(timer);
+      incorso = (incorso || Promise.resolve()).then(salvaUna);
+      return incorso;
+    }
+    async function salvaUna() {
+      if (mio !== giro || chiusa || fermo === 'conflitto') return;
+      const foto = parti.map(p => p.salvabili());
+      const d = Object.assign({}, ...foto.map(f => f.dati));
+      if (!Object.keys(d).length) { mostraStato(); return; }
+      if ((o.approvazione || {}).valida && !io.puo_approvare && !okPerdere) { fermo = 'approvata'; mostraFermo(); aggiorna(); return; }
+      const attesi = righe.conti(), conErrori = righe.controlla().length > 0;
+      salvando = true; errore = null; primaModifica = 0;
+      mostraStato();
+      try {
+        const nuova = await rpc('offerta_salva', { p_id: o.id, p_modifiche: o.modifiche, dati: d });
+        foto.forEach(f => f.fatto());
+        Object.assign(o, nuova);
+        salvataAlle = new Date();
+        // i conti della pagina e quelli del database devono coincidere al centesimo
+        const tot = nuova && nuova.totali;
+        if (mio === giro && tot && !conErrori && Math.round(Number(tot.totale) * 100) !== Math.round(attesi.totale * 100)) {
+          console.error('Totale diverso fra pagina e database', attesi.totale, tot.totale);
+          avviso(T.totale_diverso, true);
+        }
+      } catch (e) {
+        if (['modificata_da_altri', 'offerta_non_modificabile', 'offerta_non_trovata'].includes(e.codice)) { fermo = 'conflitto'; errore = e; mostraFermo(); }
+        else if (e.codice === 'accesso_negato') recupero = { id: o.id, modifiche: o.modifiche, dati: d, chi: io.utente.email };
+        else errore = e;
+      }
+      salvando = false;
+      if (mio !== giro || chiusa) return;
+      if (errore && errore.codice === 'rete') { clearTimeout(timer); timer = setTimeout(salva, RIPROVA); }
+      else if (!errore && cambiato()) programma();
+      aggiorna();
+      if (passo === 'emetti' && !errore) disegnaControlla();
+    }
+    function programma() {
+      clearTimeout(timer);
+      if (fermo || chiusa) return;
+      if (!primaModifica) primaModifica = Date.now();
+      timer = setTimeout(salva, Math.max(0, Math.min(ATTESA, primaModifica + MASSIMA - Date.now())));
+    }
+    // da chiamare prima di una cosa che lavora sull'offerta salvata: true se non resta niente fuori
+    async function salvaPrima() {
+      await salva();
+      return !cambiato();
+    }
+    function segna() {
+      if (errore && errore.codice !== 'rete' && fermo !== 'conflitto') errore = null;
+      if (cambiato()) programma();
+      else { clearTimeout(timer); primaModifica = 0; if (fermo === 'approvata') { fermo = null; mostraFermo(); } }
+      aggiorna();
+    }
+    const ricarica = () => { lasciaBozza(); vistaOfferta(o.id); };
+
+    function mostraStato() {
+      const sbagli = cambiato() ? parti.flatMap(p => p.controlla()) : [];
+      let testo, classe = '';
+      if (fermo === 'conflitto') { testo = T.salva_fermo; classe = 'err'; }
+      else if (salvando) testo = T.salvo;
+      else if (fermo === 'approvata') { testo = T.salva_fermo; classe = 'warn'; }
+      else if (errore) { testo = errore.codice === 'rete' ? T.salva_rete : T.salva_no + ' ' + testoErrore(errore); classe = 'err'; }
+      else if (sbagli.length) { testo = T.salva_correggi + ' ' + sbagli[0] + (sbagli.length > 1 ? ' ' + T.altri_errori(sbagli.length - 1) : ''); classe = 'warn'; }
+      else if (cambiato()) testo = T.salva_fra_poco;
+      else testo = salvataAlle ? T.salvata_alle(salvataAlle.toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' })) : T.salva_da_sola;
+      statoSalva.className = 'salvato' + (classe ? ' ' + classe : '');
+      if (statoSalva.textContent !== testo) statoSalva.textContent = testo;
+    }
+    function mostraFermo() {
+      metti(boxFermo, !fermo ? null : el('div', { class: 'gia-fatte', role: 'alert' },
+        el('p', { text: fermo === 'approvata' ? T.fermo_approvata : errore && errore.codice !== 'modificata_da_altri' ? testoErrore(errore) : T.fermo_conflitto }),
+        el('div', { class: 'fila' },
+          fermo === 'approvata' ? el('button', { class: 'btn', type: 'button', text: T.fermo_salva,
+            onclick: () => { okPerdere = true; fermo = null; mostraFermo(); aggiorna(); salva(); } }) : null,
+          el('button', { class: 'btn', type: 'button', text: fermo === 'approvata' ? T.fermo_annulla : T.ricarica, onclick: ricarica }))));
+    }
+
+    // ---- i quattro passi
+    let passo = null;
+    const nodi = {
+      cliente: el('section', null, dati.nodo),
+      voci: el('section', null, righe.nodo,
+        el('div', { class: 'card' }, el('h2', { text: T.sconto_e_pagamento }),
+          el('div', { class: 'modulo' }, righe.sconto, dati.validita, progetto.pagamento))),
+      testi: el('section', null, progetto.nodo),
+      emetti: el('section'),
+    };
+    const ai = pannelloAI(o, mio, dati, progetto, salvaPrima);
+    progetto.nodo.insertBefore(ai.nodo, progetto.nodo.querySelector('.modulo'));
+
+    const bottoni = PASSI.map((p, i) => {
+      const num = el('span', { class: 'num', 'aria-hidden': 'true' }), nota = el('small');
+      const b = el('button', { type: 'button', onclick: () => mostraPasso(p) }, num, el('span', null, el('strong', { text: T['passo_' + p] }), nota));
+      return { p, i, b, num, nota, li: el('li', null, b) };
+    });
+    const bIndietro = el('button', { class: 'btn', type: 'button', text: T.indietro, onclick: () => cambiaDi(-1) });
+    const bAvanti = el('button', { class: 'btn primary', type: 'button', onclick: () => cambiaDi(1) });
+    const cambiaDi = d => { mostraPasso(PASSI[PASSI.indexOf(passo) + d]); testaPassi.scrollIntoView({ block: 'start' }); };
+    const testaPassi = el('ol', { class: 'passi' }, bottoni.map(x => x.li));
+
+    function mostraPasso(p) {
+      if (passo && passo !== p && cambiato()) salva();
+      passo = p;
+      for (const [k, n] of Object.entries(nodi)) n.hidden = k !== p;
+      bottoni.forEach(x => { if (x.p === p) x.b.setAttribute('aria-current', 'step'); else x.b.removeAttribute('aria-current'); });
+      const i = PASSI.indexOf(p);
+      bIndietro.hidden = i === 0;
+      bAvanti.hidden = i === PASSI.length - 1;
+      if (!bAvanti.hidden) bAvanti.textContent = T.avanti(T['passo_' + PASSI[i + 1]]);
+      bAnteprima.hidden = p === 'emetti';
+      segnaSezione(o.id, p);
+      if (p === 'voci') righe.attiva();
+      if (p === 'emetti') disegnaControlla();
+      aggiorna();
+    }
+    // porta al campo da completare
+    function vaiCampo(m) {
+      const c = m.c;
+      let dove = m.dove || PASSO_DI[c], x = null;
+      if (c === 'completare') { x = dati.daCompletare() || progetto.daCompletare(); dove = dati.daCompletare() ? 'cliente' : x === progetto.campoPagamento ? 'voci' : 'testi'; }
+      mostraPasso(dove);
+      if (c === 'correggere') x = nodi[dove].querySelector('.errato');
+      else if (c === 'cliente') x = dati.apri('cliente');
+      else if (c === 'titolo') x = dati.campoTitolo;
+      else if (c === 'termini') x = dati.apri('societa');
+      else if (c === 'voci') x = righe.cerca;
+      else if (c === 'prezzi') x = righe.primoSenzaPrezzo();
+      else if (c === 'pagamento') x = progetto.campoPagamento;
+      if (!x) return;
+      x.scrollIntoView({ block: 'center' });
+      x.focus({ preventScroll: true });
+    }
+
+    // ---- riquadro a destra: totale e che cosa manca, sempre in vista
+    const totale = el('div', { class: 'tot' }), conti = el('dl'), segnali = el('div', { class: 'segnali-lato' }), boxManca = el('div');
+    const bAnteprima = el('button', { class: 'btn', type: 'button', text: T.anteprima, onclick: () => apriAnteprima(corrente()) });
+    const lato = el('aside', { class: 'card lato', 'aria-label': T.totale_offerta }, el('span', { class: 'et', text: T.totale_offerta }),
+      totale, conti, segnali, boxManca, el('div', { class: 'colonna' }, bAnteprima));
+    let vistaManca = null;
+    function aggiorna() {
+      const c = corrente(), t = righe.conti(), v = c.valuta;
+      const manca = problemi(c, t);
+      const riga = (et, valore, classe) => el('div', classe ? { class: classe } : null, el('dt', { text: et }), el('dd', { text: valore }));
+      totale.textContent = soldi(t.totale, v);
+      metti(conti,
+        t.sconti_righe || t.sconto_finale ? riga(T.tot_listino, soldi(t.listino, v)) : null,
+        t.sconti_righe ? riga(T.sconti_righe, '− ' + soldi(t.sconti_righe, v), 'sconto') : null,
+        t.sconto_finale ? riga(T.sconto_finale(pct(c.sconto_finale)), '− ' + soldi(t.sconto_finale, v), 'sconto') : null);
+      const nMod = righe.modificate();
+      metti(segnali,
+        Number(t.sconto_pct) > 0 ? el('span', { class: 'chip ' + (t.segnala ? 'warn' : 'info'),
+          text: (Number(t.listino_rif) > Number(t.listino) ? T.sotto_listino(pct(t.sconto_pct)) : T.sconto_complessivo(pct(t.sconto_pct)))
+            + (t.segnala ? ' · ' + T.segnalata : '') }) : null,
+        nMod ? el('span', { class: 'chip info', text: T.voci_modificate(nMod) }) : null,
+        righe.facoltative() ? el('p', { class: 'nota-campo', text: T.facoltative_fuori }) : null);
+      // il riquadro si ridisegna solo se cambia: chi ci sta sopra con la tastiera non perde il posto
+      const firma = JSON.stringify([manca, !!fermo]);
+      if (firma !== vistaManca) {
+        vistaManca = firma;
+        metti(boxManca, manca.length
+          ? el('div', { class: 'manca-box' }, el('span', { text: T.manca_titolo_box }),
+              manca.map(m => el('button', { type: 'button', text: testoManca(m), onclick: () => (m.c === 'approvazione' ? mostraPasso('emetti') : vaiCampo(m)) })))
+          : fermo ? null : el('div', { class: 'manca-box ok', text: T.manca_niente }));
+      }
+      for (const x of bottoni) {
+        const qui = manca.filter(m => (m.dove || PASSO_DI[m.c]) === x.p), altri = manca.length;
+        const fatto = x.p === 'emetti' ? !altri : x.p === 'testi' ? !qui.length && progetto.scritto() : !qui.length;
+        const male = x.p === 'emetti' ? false : qui.length > 0;
+        x.li.className = male ? 'manca' : fatto ? 'fatto' : '';
+        x.num.textContent = fatto && x.p !== 'emetti' ? '✓' : String(x.i + 1);
+        x.nota.textContent = male ? testoManca(qui[0])
+          : x.p === 'cliente' ? (c.cliente || {}).nome || ''
+          : x.p === 'voci' ? T.n_voci(c.righe.length)
+          : x.p === 'testi' ? (progetto.scritto() ? T.testi_scritti : T.testi_vuoti)
+          : altri ? T.mancano_n(altri) : T.passo_pronta_breve;
+      }
+      titolo.textContent = (c.cliente || {}).nome || T.senza_cliente;
+      sotto.textContent = [c.titolo, o.codice ? o.codice + ' rev. ' + o.revisione : null].filter(Boolean).join(' · ');
+      mostraStato();
+    }
+
+    // ---- passo 4: controlla ed emetti
+    function disegnaControlla() {
+      const c = corrente(), manca = problemi(c, righe.conti()), a = o.approvazione || {};
+      const punto = (codici, testo) => {
+        const m = manca.find(x => codici.includes(x.c));
+        return el('li', null, el('span', { class: 'segno' + (m ? ' no' : ''), 'aria-hidden': 'true', text: m ? '!' : '✓' }),
+          el('span', { text: m ? testoManca(m) : testo }),
+          m && m.c !== 'approvazione' ? el('button', { class: 'btn piccolo', type: 'button', text: T.vai_al_campo, onclick: () => vaiCampo(m) }) : null);
+      };
+      const bEmetti = el('button', { class: 'btn primary', type: 'button', text: T.emetti_offerta, disabled: manca.length > 0 || !!fermo, onclick: ev => prova(ev.currentTarget) });
+      async function prova(b) {
+        b.disabled = true;
+        const ok = await salvaPrima();
+        if (mio !== giro) return;
+        if (!ok) { b.disabled = false; avviso(T.emetti_prima_salva, true); return; }
+        if (mancanze(o).length) { disegnaControlla(); return; }
+        if (!await conferma(T.emetti_titolo, T.emetti_testo(o.revisione + 1, o.prova, o.pipedrive_previsto), T.emetti, 'primary')) { b.disabled = false; return; }
+        if (mio !== giro) return;
+        chiusa = true;
+        if (!await emetti(o, mio)) chiusa = false;
+        b.disabled = false;
+      }
+      metti(nodi.emetti,
+        el('div', { class: 'card' }, el('h2', { text: T.passo_emetti }),
+          el('ul', { class: 'controlli' },
+            manca.some(m => m.c === 'correggere') ? punto(['correggere']) : null,
+            punto(['cliente'], T.ok_cliente), punto(['titolo'], T.ok_titolo), punto(['termini'], T.ok_termini),
+            punto(['voci', 'prezzi'], T.ok_voci), punto(['pagamento'], T.ok_pagamento), punto(['completare'], T.ok_testi),
+            progetto.scritto() ? null : el('li', null, el('span', { class: 'segno info', 'aria-hidden': 'true', text: 'i' }), el('span', { text: T.consiglio_testi }),
+              el('button', { class: 'btn piccolo', type: 'button', text: T.vai_al_campo, onclick: () => mostraPasso('testi') })),
+            a.serve ? punto(['approvazione'], a.valida ? T.ok_approvata : T.appr_puoi) : null),
+          el('div', { class: 'azioni-modulo' }, bEmetti, el('span', { class: 'aiuto-emetti', text: o.pipedrive_previsto ? T.emetti_poi : T.emetti_poi_senza }))),
+        a.serve ? schedaApprovazione(o, mio, salvaPrima, nuova => { Object.assign(o, nuova); okPerdere = false; vistaManca = null; aggiorna(); disegnaControlla(); }, ricarica) : null,
+        el('div', { class: 'card anteprima-pagina' }, el('h2', { text: T.anteprima_cliente }), documentoNodo(c)));
+    }
+
+    // ---- la pagina
+    const titolo = el('h1'), sotto = el('span');
+    const strumenti = [statoSalva, el('button', { class: 'btn', type: 'button', text: T.torna_elenco, onclick: () => vai('#/') })];
+    if (o.revisione > 0) {
+      strumenti.push(el('button', { class: 'btn neg', type: 'button', text: T.annulla_revisione, onclick: async ev => {
+        const b = ev.currentTarget;
+        if (!await conferma(T.ripristina_titolo, T.ripristina_testo(o.revisione), T.annulla_revisione)) return;
+        b.disabled = true;
+        chiusa = true;                     // niente salvataggi mentre si torna indietro
+        clearTimeout(timer);
+        if (incorso) await incorso;
+        if (!await ripristina(o, mio)) { chiusa = false; b.disabled = false; programma(); }
+      } }));
+      if (io.puo_approvare) {
+        strumenti.push(el('button', { class: 'btn neg', type: 'button', text: T.elimina_offerta, onclick: ev => eliminaOfferta(o, ev.currentTarget, async () => {
+          chiusa = true;
+          clearTimeout(timer);
+          if (incorso) await incorso;
+        }, () => { chiusa = false; programma(); }) }));
+      }
+    } else {
+      strumenti.push(el('button', { class: 'btn neg', type: 'button', text: T.elimina_bozza, onclick: async ev => {
+        const b = ev.currentTarget;
+        if (!await conferma(T.elimina_titolo, T.elimina_testo, T.elimina_bozza)) return;
+        b.disabled = true;
+        chiusa = true;
+        clearTimeout(timer);
+        if (incorso) await incorso;
+        try {
+          await rpc('offerta_elimina', { p_id: o.id });
+          lasciaBozza();
+          avviso(T.bozza_eliminata); vai('#/');
+        } catch (err) { chiusa = false; b.disabled = false; avviso(testoErrore(err), true); }
+      } }));
+    }
+    let precedenti = null;
+    if (ultimaRevisione(o)) {
+      precedenti = el('details', { class: 'precedenti' }, el('summary', { text: T.revisioni_emesse }));
+      precedenti.addEventListener('toggle', () => {
+        if (precedenti.open && precedenti.children.length === 1) precedenti.append(...[schedaDocumenti(o, mio), schedaLink(o, mio)].filter(Boolean));
+      });
+    }
+    metti($('app'),
+      el('div', { class: 'sezione-testa' },
+        el('div', null,
+          el('div', { class: 'intestazione-offerta' }, titolo, etichettaStato(o.stato), o.prova ? el('span', { class: 'chip info', text: T.prova }) : null),
+          el('p', { class: 'spiega' }, sotto)),
+        el('div', { class: 'strumenti' }, strumenti)),
+      o.revisione > 0 ? el('p', { class: 'gia-fatte', text: T.revisione_aperta(o.revisione + 1) }) : null,
+      chiuso((o.deal_stato || {}).stato) ? el('p', { class: 'gia-fatte' }, T['bozza_deal_' + o.deal_stato.stato](data(o.deal_stato.il)) + ' ', linkPipedrive(o.deal_id)) : null,
+      boxFermo, testaPassi,
+      el('div', { class: 'due' },
+        el('div', { class: 'principale' }, Object.values(nodi), el('div', { class: 'pie' }, bIndietro, bAvanti)), lato),
+      precedenti,
+      el('p', { class: 'conta-righe', text: T.storia(dataOra(o.creata_il), nomeCognome(o.creata_da) || '—', dataOra(o.aggiornata_il)) }));
+
+    parti.forEach(p => p.suModifica(segna));
+    dati.suCambioSocieta(() => righe.ridisegna());   // nomi, valute e prezzi delle voci seguono lingua e valuta
+    inSospeso = () => !chiusa && cambiato();
+    salvaOra = salva;
+    fermaBozza = () => { chiusa = true; clearTimeout(timer); };
+    const manca = mancanze(corrente(), righe.conti());
+    mostraPasso(PASSI.includes(sezione) ? sezione : manca.length ? manca[0].dove || PASSO_DI[manca[0].c] : 'emetti');
   }
 
-  // Dati della bozza: società, lingua, valuta, cliente, destinatario, titolo e validità.
+  // Che cosa manca per emettere, nell'ordine dei passi: gli stessi controlli del database, per dirli tutti insieme.
+  function mancanze(o, conti) {
+    const m = [], t = conti || o.totali || {}, s = societa(o.societa_id), a = o.approvazione || {}, testi = o.testi || {};
+    if (!(o.cliente || {}).nome) m.push({ c: 'cliente' });
+    if (!pulito(o.titolo || '')) m.push({ c: 'titolo' });
+    if (!s || !(s.termini || []).includes(o.lingua)) m.push({ c: 'termini' });
+    if (!(o.righe || []).some(r => !r.facoltativa)) m.push({ c: 'voci' });
+    if (Number(t.senza_prezzo) > 0) m.push({ c: 'prezzi', n: Number(t.senza_prezzo) });
+    if (!testi.pagamento) m.push({ c: 'pagamento' });
+    if (haSegnaposto(o)) m.push({ c: 'completare', dove: SEGNAPOSTO.test(o.titolo || '') ? 'cliente' : SEGNAPOSTO.test(testi.pagamento || '') ? 'voci' : 'testi' });
+    if (a.serve && !a.valida && !io.puo_approvare) m.push({ c: 'approvazione' });
+    return m;
+  }
+
+  // ---- passo 1: cliente, destinatario, chi emette, titolo. I dati di Pipedrive si leggono; «Correggi» apre i campi.
   function editorDati(o, mio) {
     const scelta = sceltaSocieta({ societa_id: o.societa_id, lingua: o.lingua, valuta: o.valuta },
       (o.cliente || {}).paese, o.valuta, !!o.codice);
-    const cli = campiCliente(o.cliente, o.cliente_finale);
+    const cli = campiCliente(o.cliente);
     const titolo = el('input', { type: 'text', maxlength: 200, value: o.titolo || '' });
     const validita = el('input', { type: 'number', min: 1, max: 365, step: 1, value: String(o.validita_giorni) });
+    const agenzia = el('input', { type: 'checkbox', checked: !!o.cliente_finale });
+    const finale = el('input', { type: 'text', maxlength: 300, value: o.cliente_finale || '' });
+    const campoFinale = campo(T.cliente_finale, finale, T.cliente_finale_aiuto, 'largo');
     const ascolti = [];
-    const avvisa = () => ascolti.forEach(f => f());
+    const avvisa = () => { riassumi(); ascolti.forEach(f => f()); };
 
     // destinatario: si cambia rileggendo le persone da Pipedrive
-    const destinatario = o.destinatario || {};
     let dest = null;
-    const boxDest = el('div', { class: 'campo largo' });
-    metti(boxDest, T.destinatario,
-      el('span', { class: 'anteprima', text: destinatario.nome ? [destinatario.nome, destinatario.email, destinatario.telefono, destinatario.ruolo].filter(Boolean).join(' · ') : T.nessun_destinatario }),
-      el('button', { class: 'btn link', type: 'button', text: T.cambia_destinatario, onclick: async ev => {
-        ev.target.disabled = true; ev.target.textContent = T.leggo_deal;
-        try {
-          const r = await pipedrive({ azione: 'leggi', deal_id: Number(o.deal_id) });
-          if (mio !== giro) return;
-          if (!(r.persone || []).length) { ev.target.textContent = T.nessuna_persona; return; }
-          dest = sceltaDestinatario(r.persone, destinatario);
-          dest.sel.addEventListener('change', avvisa);
-          boxDest.replaceWith(dest.nodo);
-          avvisa();
-        } catch (err) {
-          ev.target.disabled = false; ev.target.textContent = T.cambia_destinatario;
-          avviso(testoErrore(err), true);
-        }
-      } }));
+    const destinatario = () => (dest ? senzaPrincipale(dest.scelto()) : o.destinatario || {});
+    const boxDest = el('div', { class: 'modulo blocco-aperto', hidden: true });
+    async function apriDestinatario(b) {
+      if (dest) { boxDest.hidden = !boxDest.hidden; return; }
+      b.disabled = true; b.textContent = T.leggo_deal;
+      try {
+        const r = await pipedrive({ azione: 'leggi', deal_id: Number(o.deal_id) });
+        if (mio !== giro) return;
+        if (!(r.persone || []).length) { avviso(T.nessuna_persona, true); return; }
+        const attuale = o.destinatario || {};
+        dest = sceltaDestinatario(r.persone, attuale);
+        dest.sel.addEventListener('change', avvisa);
+        metti(boxDest, dest.nodo);
+        boxDest.hidden = false;
+        dest.sel.focus();
+        avvisa();
+      } catch (err) { if (mio === giro) avviso(testoErrore(err), true); }
+      finally { b.disabled = false; b.textContent = T.cambia; }
+    }
+
+    const boxCliente = el('div', { class: 'modulo blocco-aperto', hidden: true }, cli.nodi);
+    const boxSocieta = el('div', { class: 'modulo blocco-aperto', hidden: true }, scelta.nodi);
+    const r = { cliente: el('dd'), destinatario: el('dd'), societa: el('dd') };
+    const correggi = (testo, fai) => el('button', { class: 'btn link', type: 'button', text: testo, onclick: ev => fai(ev.currentTarget) });
+    const commuta = box => () => { box.hidden = !box.hidden; if (!box.hidden) { const x = box.querySelector('input, select'); if (x) x.focus(); } };
+    const riassunto = el('dl', { class: 'riassunto' },
+      el('div', null, el('dt', { text: T.il_cliente }), r.cliente, correggi(T.correggi, commuta(boxCliente))),
+      el('div', null, el('dt', { text: T.a_chi_va }), r.destinatario, correggi(T.cambia, apriDestinatario)),
+      el('div', null, el('dt', { text: T.chi_emette }), r.societa, correggi(T.correggi, commuta(boxSocieta))));
+    function riassumi() {
+      const c = cli.cliente(), d = destinatario(), s = scelta.valori(), sotto = t => (t ? el('span', { class: 'sotto', text: t }) : null);
+      metti(r.cliente, el('strong', { text: c.nome || T.manca_nome }), sotto(c.indirizzo), sotto(c.indirizzo && c.paese && c.indirizzo.includes(c.paese) ? null : c.paese),
+        sotto(c.partita_iva ? T.partita_iva + ' ' + c.partita_iva : T.senza_piva));
+      metti(r.destinatario, el('strong', { text: d.nome || T.nessun_destinatario }), sotto(d.ruolo), sotto(d.email), sotto(d.telefono));
+      const so = societa(s.societa_id), senzaTc = so && !(so.termini || []).includes(s.lingua);
+      metti(r.societa, el('strong', { text: nomeSocieta(s.societa_id) }), sotto([T['lingua_' + s.lingua] || s.lingua, s.valuta].join(' · ')),
+        senzaTc ? el('span', { class: 'chip warn', text: T.senza_tc }) : null);
+      campoFinale.hidden = !agenzia.checked;
+    }
 
     const valori = () => {
       const v = scelta.valori();
       return {
         societa_id: v.societa_id, lingua: v.lingua, valuta: v.valuta,
         titolo: pulito(titolo.value) || '',
-        cliente: cli.cliente(), cliente_finale: cli.clienteFinale(),
+        cliente: cli.cliente(), cliente_finale: agenzia.checked ? pulito(finale.value) || null : null,
         validita_giorni: Number(validita.value),
-        destinatario: dest ? senzaPrincipale(dest.scelto()) : destinatario,
+        destinatario: destinatario(),
       };
     };
-    const iniziali = JSON.stringify(valori());
-    function cambiati() {
-      const ora = valori(), prima = JSON.parse(iniziali), d = {};
-      for (const k of Object.keys(ora)) if (JSON.stringify(ora[k]) !== JSON.stringify(prima[k])) d[k] = ora[k];
-      return d;
-    }
     const validitaOk = () => { const v = Number(validita.value); return validita.value !== '' && Number.isInteger(v) && v >= 1 && v <= 365; };
-    function controlla() { return validitaOk() ? [] : [T.err_validita_non_valida]; }
+    const spia = sorveglia(valori, () => ({ validita_giorni: validitaOk() ? [] : [T.err_validita_non_valida] }));
+
     scelta.suCambio(avvisa);
-    [titolo, validita, ...cli.input].forEach(i => i.addEventListener('input', avvisa));
+    [titolo, validita, finale, ...cli.input].forEach(i => i.addEventListener('input', avvisa));
+    agenzia.addEventListener('change', () => { avvisa(); if (agenzia.checked) finale.focus(); });
     titolo.addEventListener('input', () => segnaSegnaposto(titolo));
     segnaSegnaposto(titolo);
     validita.addEventListener('input', () => validita.classList.toggle('errato', !validitaOk()));
+    if (!(o.cliente || {}).nome) boxCliente.hidden = false;
+    riassumi();
 
     const nodo = el('div', { class: 'card' },
-      el('h2', { text: T.dati_offerta }),
-      el('h3', { class: 'sottotitolo', text: T.chi_emette }),
-      el('div', { class: 'modulo' }, scelta.nodi),
-      el('h3', { class: 'sottotitolo', text: T.il_cliente }),
-      el('div', { class: 'modulo' }, cli.nodi),
-      el('h3', { class: 'sottotitolo', text: T.a_chi_va }),
-      el('div', { class: 'modulo' }, boxDest),
-      el('h3', { class: 'sottotitolo', text: T.l_offerta }),
-      el('div', { class: 'modulo' },
+      el('h2', { text: T.passo_cliente }),
+      el('p', { class: 'spiega', text: T.cliente_spiega }),
+      riassunto, boxCliente, boxDest, boxSocieta,
+      el('div', { class: 'modulo campi-titolo' },
         campo(T.titolo_offerta, titolo, null, 'largo'),
-        campo(T.validita, validita, T.validita_aiuto)));
-    const testoTitolo = { leggi: () => titolo.value, imposta: v => { titolo.value = v; segnaSegnaposto(titolo); avvisa(); } };
-    return { nodo, valori, cambiati, controlla, suModifica: f => ascolti.push(f), suCambioSocieta: f => scelta.suCambio(f), titolo: testoTitolo };
+        el('label', { class: 'campo spunta largo' }, agenzia, T.agenzia),
+        campoFinale),
+      el('details', { class: 'nel-deal' }, el('summary', { text: T.deal_pipedrive }), datiDeal(o)));
+    return Object.assign({
+      nodo, valori, validita: campo(T.validita, validita, T.validita_aiuto),
+      suModifica: f => ascolti.push(f), suCambioSocieta: f => scelta.suCambio(f),
+      campoTitolo: titolo, daCompletare: () => (titolo.classList.contains('da-completare') ? titolo : null),
+      apri: quale => { const b = quale === 'cliente' ? boxCliente : boxSocieta; b.hidden = false; return b.querySelector('input, select:not(:disabled)'); },
+      titolo: { leggi: () => titolo.value, imposta: v => { titolo.value = v; segnaSegnaposto(titolo); avvisa(); } },
+    }, spia);
   }
 
-  // Testi della sezione «Il progetto». Le clausole già scelte (testi.condizioni) restano come sono.
+  // ---- passo 3: i testi. Le clausole già scelte (testi.condizioni) restano come sono; il pagamento sta nel passo 2.
   function editorProgetto(o) {
     const t = o.testi || {};
     const ascolti = [];
@@ -997,12 +1380,12 @@
       segnaSegnaposto(x);
       return x;
     };
-    const paragrafo = area(t.paragrafo, 5000, 4);
-    const punti = area((t.punti || []).join('\n'), 20000, 6);
-    const libero = area(t.libero, 10000, 3);
-    const pagamento = area(t.pagamento, 2000, 2);
+    const paragrafo = area(t.paragrafo, 5000, 5);
+    const punti = area((t.punti || []).join('\n'), 20000, 8);
+    const libero = area(t.libero, 10000, 4);
+    const pagamento = area(t.pagamento, 2000, 3);
     pagamento.placeholder = T.pagamento_esempio;
-    const condizioni = area(t.condizioni_libere, 5000, 3);
+    const condizioni = area(t.condizioni_libere, 5000, 4);
     const aiutoPunti = el('span', { class: 'aiuto' });
     const listaPunti = () => punti.value.split('\n').map(x => x.trim()).filter(Boolean);
 
@@ -1031,35 +1414,45 @@
       punti.classList.toggle('errato', e.length > 0);
     }
     aggiorna();
-    const iniziali = JSON.stringify(valori());
+    const spia = sorveglia(() => ({ testi: valori() }), () => ({ testi: errori() }));
 
+    // i campi meno usati stanno chiusi finché non servono
+    const apri = el('div', { class: 'apri' });
+    const aRichiesta = (nodo, x, testo) => {
+      if (x.value) return nodo;
+      nodo.hidden = true;
+      const b = el('button', { class: 'btn link', type: 'button', text: testo, onclick: () => { nodo.hidden = false; b.remove(); x.focus(); } });
+      apri.append(b);
+      return nodo;
+    };
     const nodo = el('div', { class: 'card' },
       el('h2', { text: T.il_progetto }),
       el('p', { class: 'spiega', text: T.progetto_spiega }),
       el('div', { class: 'modulo' },
         campo(T.paragrafo, paragrafo, T.paragrafo_aiuto, 'largo'),
         el('label', { class: 'campo largo' }, T.punti, punti, aiutoPunti),
-        campo(T.testo_libero, libero, T.testo_libero_aiuto, 'largo'),
-        campo(T.pagamento, pagamento, T.pagamento_aiuto, 'largo'),
-        campo(T.condizioni, condizioni, T.condizioni_aiuto, 'largo')));
+        aRichiesta(campo(T.testo_libero, libero, T.testo_libero_aiuto, 'largo'), libero, T.aggiungi_testo),
+        aRichiesta(campo(T.condizioni, condizioni, T.condizioni_aiuto, 'largo'), condizioni, T.aggiungi_condizioni)),
+      apri);
     const scrivi = (x, v) => { x.value = v; segnaSegnaposto(x); aggiorna(); avvisa(); };
-    return {
-      nodo, valori, controlla: errori, suModifica: f => ascolti.push(f),
-      cambiati: () => (JSON.stringify(valori()) !== iniziali ? { testi: valori() } : {}),
+    return Object.assign({
+      nodo, valori: () => valori(), suModifica: f => ascolti.push(f),
+      pagamento: campo(T.pagamento, pagamento, T.pagamento_aiuto, 'largo'), campoPagamento: pagamento,
+      scritto: () => !!(pulito(paragrafo.value) || listaPunti().length || pulito(libero.value)),
+      daCompletare: () => [paragrafo, punti, libero, condizioni, pagamento].find(x => x.classList.contains('da-completare')) || null,
       paragrafo: { leggi: () => paragrafo.value, imposta: v => scrivi(paragrafo, v) },
       punti: { leggi: () => punti.value, imposta: v => scrivi(punti, v) },
-    };
+    }, spia);
   }
 
-  // «[da completare: …]» lasciato dall'AI (o scritto a mano): il campo si colora, ed «Emetti» si ferma (crm_12)
   const SEGNAPOSTO = /\[\s*(da completare|to be completed)/i;
   function segnaSegnaposto(x) { x.classList.toggle('da-completare', SEGNAPOSTO.test(x.value)); }
   const haSegnaposto = o => SEGNAPOSTO.test(o.titolo || '') || SEGNAPOSTO.test(JSON.stringify(o.testi || {}));
 
   // Riquadro «Scrivi con l'AI» nella sezione «Il progetto» (crm_12, PROPOSTA-BOZZA-AI.md).
   // L'AI legge il brief, le voci salvate e, con la spunta, email e note del deal; propone titolo, descrizione e
-  // «cosa comprende». I testi vanno nei campi solo con «Usa», e si salvano solo con «Salva le modifiche».
-  function pannelloAI(o, mio, dati, progetto, righe) {
+  // «cosa comprende». I testi vanno nei campi solo con «Usa»; poi si salvano da soli, come tutto il resto.
+  function pannelloAI(o, mio, dati, progetto, salvaPrima) {
     const brief = el('textarea', { rows: 5, maxlength: 20000, placeholder: T.ai_brief_esempio });
     const spunta = el('input', { type: 'checkbox' });
     const conDeal = Number(o.deal_id) > 0;
@@ -1131,8 +1524,10 @@
     bScrivi.addEventListener('click', async () => {
       const testo = brief.value.trim(), email = conDeal && spunta.checked;
       if (!testo && !email) { msg.className = 'msg err'; msg.textContent = T.err_brief_mancante; return; }
-      const avvisoVoci = Object.keys(righe.cambiati()).length ? T.ai_voci_non_salvate : '';
       bScrivi.disabled = true; brief.disabled = true; spunta.disabled = true;
+      // l'AI legge le voci salvate: prima si salva quello che è appena cambiato
+      const avvisoVoci = await salvaPrima() ? '' : T.ai_voci_non_salvate;
+      if (mio !== giro) return;
       msg.className = 'msg'; msg.textContent = T.ai_scrivo + (avvisoVoci ? ' ' + avvisoVoci : '');
       try {
         const r = await pipedrive({ offerta_id: o.id, brief: testo, email, pagina: lingua }, 'crm-offerta-bozza');
@@ -1150,16 +1545,17 @@
     return { nodo };
   }
 
-  // Voci di costo. Gli articoli vengono dal listino; con «✎» si cambiano nome, descrizione e prezzo di una voce
-  // (crm_09): il cliente vede i valori nuovi come se fossero quelli di listino, mentre qui la voce resta segnata
-  // «modificata», con il listino del momento accanto. Una voce cambiata si può salvare tra i «prodotti modificati»
-  // della società, per riusarla in altre offerte.
+  // ---- passo 2: voci e prezzi. Gli articoli vengono dal listino; con «Modifica» si cambiano nome, descrizione e
+  // prezzo di una voce (crm_09): il cliente vede i valori nuovi come se fossero quelli di listino, mentre qui la voce
+  // resta segnata «modificata», con il listino del momento accanto. Una voce cambiata si può salvare come «fuori
+  // listino» della società, per riusarla in altre offerte; chi l'ha salvata può rinominarla o archiviarla (crm_18).
   function editorRighe(o, ctx) {
     let k = 0;
-    const righe = (o.righe || []).map(r => ({
-      k: ++k, codice: r.codice, quantita: testoNumero(r.quantita), prezzo: testoNumero(r.prezzo),
-      sconto: Number(r.sconto) ? testoNumero(r.sconto) : '', facoltativa: !!r.facoltativa,
-      nome: r.nome || '', nota: r.nota || '', descrizione: r.descrizione || '', prodotto_id: r.prodotto_id || null, aperta: false }));
+    // «ps»: la società del prodotto fuori listino da cui viene la voce; se la società dell'offerta cambia, il legame cade
+    const nuova = (r, ps) => ({ k: ++k, codice: r.codice, quantita: testoNumero(r.quantita), prezzo: testoNumero(r.prezzo),
+      sconto: Number(r.sconto) ? testoNumero(r.sconto) : '', facoltativa: !!r.facoltativa, nome: r.nome || '', nota: r.nota || '',
+      descrizione: r.descrizione || '', prodotto_id: r.prodotto_id || null, ps, aperta: false, conNota: !!r.nota });
+    const righe = (o.righe || []).map(r => nuova(r, o.societa_id));
     const ascolti = [];
     const avvisa = () => ascolti.forEach(f => f());
     const inSconto = el('input', { type: 'text', inputmode: 'decimal', class: 'num', autocomplete: 'off',
@@ -1179,7 +1575,7 @@
       return {
         codice: r.codice, quantita: q, prezzo: p,
         sconto: s === null ? 0 : s, facoltativa: r.facoltativa,
-        nome, nota: pulito(r.nota) || null, descrizione: desc, prodotto_id: r.prodotto_id || null,
+        nome, nota: pulito(r.nota) || null, descrizione: desc, prodotto_id: (r.ps === ctx.societa() && r.prodotto_id) || null,
       };
     }
     // voce modificata: nome, descrizione o prezzo diversi dal listino (la «Riga libera» si scrive sempre)
@@ -1199,7 +1595,7 @@
     const contiOra = () => CONTI.conti(righe.map(perConti), scontoFinale());
     const nomeOra = (r, l) => pulito(r.nome) || nomeArticolo({ codice: r.codice }, l);
 
-    function errori() {
+    function erroriRighe() {
       const e = [];
       righe.forEach((r, i) => {
         const n = i + 1;
@@ -1213,33 +1609,36 @@
         if (rigaLibera(r.codice) && !pulito(r.nome)) e.push(T.riga_err(n, T.err_nome_mancante));
         if (senzaCr(r.descrizione).length > 4000) e.push(T.riga_err(n, T.err_descrizione_lunga));
       });
-      const sf = leggiNumero(inSconto.value);
-      if (sf !== null && !valido(sf, 0, 100)) e.push(T.err_sconto_finale);
       if (righe.length > 100) e.push(T.err_troppe_righe);
       return e;
     }
+    const scontoOk = () => { const s = leggiNumero(inSconto.value); return s === null || valido(s, 0, 100); };
+    const spia = sorveglia(
+      () => ({ righe: righe.map(perDb), sconto_finale: leggiNumero(inSconto.value) === null ? 0 : leggiNumero(inSconto.value) }),
+      () => ({ righe: erroriRighe(), sconto_finale: scontoOk() ? [] : [T.err_sconto_finale] }));
 
-    // tabella delle voci
+    // ---- tabella delle voci
     const corpo = el('tbody');
     const vuoto = el('p', { class: 'vuoto', text: T.nessuna_riga });
     const boxTabella = el('div', { class: 'tabella-box righe-box' },
-      el('table', { class: 'righe' },
+      el('table', { class: 'righe voci' },
         el('thead', null, el('tr', null,
           el('th', { text: T.col_articolo }), el('th', { class: 'num', text: T.col_quantita }),
           el('th', { class: 'num', text: T.col_prezzo }), el('th', { class: 'num', text: T.col_sconto + ' %' }),
-          el('th', { class: 'centro', text: T.col_facoltativa }), el('th', { class: 'num', text: T.col_netto }),
-          el('th', { class: 'centro', text: T.col_azioni }))),
+          el('th', { class: 'num', text: T.col_netto }), el('th', null, el('span', { class: 'solo-lettori', text: T.col_azioni })))),
         corpo));
-    const boxTotali = el('div', { class: 'totali-box' });
+    const boxTolta = el('p', { class: 'tolta', role: 'status', hidden: true });
     const vivi = new Map();   // per ogni riga: le celle da aggiornare senza ridisegnare (il cursore resta dov'è)
 
-    function disegnaRighe() {
+    function disegnaRighe(fuoco) {
       vivi.clear();
       const l = ctx.lingua(), v = ctx.valuta();
       metti(corpo, righe.map((r, i) => rigaNodo(r, i, l, v)));
       boxTabella.hidden = !righe.length;
       vuoto.hidden = righe.length > 0;
       aggiornaConti();
+      const x = fuoco && vivi.get(fuoco.k);
+      if (x && x[fuoco.su]) x[fuoco.su].focus();
     }
     function rigaNodo(r, i, l, v) {
       const a = articolo(r.codice);
@@ -1254,47 +1653,74 @@
       const p = pl === null ? ingresso('prezzo', { inputmode: 'decimal', class: 'num medio', placeholder: T.prezzo_ph, 'aria-label': T.col_prezzo }) : null;
       const s = ingresso('sconto', { inputmode: 'decimal', class: 'num corto', placeholder: '0', 'aria-label': T.col_sconto });
       const nome = libera ? ingresso('nome', { maxlength: 200, class: 'nome-riga', placeholder: T.nome_riga_ph, 'aria-label': T.nome_riga }) : null;
-      const nota = ingresso('nota', { maxlength: 2000, class: 'nota-riga', placeholder: T.nota_ph, 'aria-label': T.nota });
-      const fac = el('input', { type: 'checkbox', checked: r.facoltativa, 'aria-label': T.col_facoltativa });
-      fac.addEventListener('change', () => { r.facoltativa = fac.checked; aggiornaConti(); avvisa(); });
-      const netto = el('td', { class: 'num netto' });
+      const nota = r.conNota ? ingresso('nota', { maxlength: 2000, class: 'nota-riga', placeholder: T.nota_ph, 'aria-label': T.nota }) : null;
+      const netto = el('td', { class: 'num netto', 'data-et': T.col_netto });
       const nomeEl = libera ? null : el('span', { class: 'nome-articolo' });
       const chipMod = el('span', { class: 'chip warn', text: T.modificata, hidden: true });
       const rif = el('span', { class: 'sotto riferimento', hidden: true });
       const prezzoBox = pl === null ? null : el('span', { class: 'prezzo-voce' });
       const pannello = r.aperta ? pannelloModifica(r, a, pl, libera, l, v) : null;
-      vivi.set(r.k, { netto, q, p, s, nome, nomeEl, chipMod, rif, prezzoBox, pp: pannello && pannello.prezzo });
-      const sposta = d => { const j = i + d; [righe[i], righe[j]] = [righe[j], righe[i]]; disegnaRighe(); avvisa(); };
+      const bModifica = el('button', { class: 'btn link piccolo', type: 'button', text: r.aperta ? T.chiudi : T.modifica, 'aria-expanded': String(r.aperta),
+        'aria-label': (r.aperta ? T.chiudi : T.modifica_voce) + ': ' + nomeOra(r, l), disabled: !a, onclick: () => apri(r) });
+      const bMenu = el('button', { class: 'icona', type: 'button', text: '⋯', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+        'aria-label': T.altre_azioni(nomeOra(r, l)), onclick: () => apriMenu(bMenu, vociMenu(r, i, a, libera)) });
+      vivi.set(r.k, { netto, q, p, s, nome, nota, nomeEl, chipMod, rif, prezzoBox, menu: bMenu, modifica: bModifica,
+        pp: pannello && pannello.prezzo, pn: pannello && pannello.primo });
       const chip = a && a.stato === 'Al costo' ? T.al_costo : a && a.stato === 'Listino SMS a parte' ? T.listino_sms : null;
       const tr = el('tr', r.aperta ? { class: 'aperta' } : null,
         el('td', { class: 'articolo' },
           libera ? nome : nomeEl,
-          el('span', { class: 'sotto' }, r.codice, chipMod,
-            r.prodotto_id ? el('span', { class: 'chip info', text: T.da_prodotto }) : null,
+          el('span', { class: 'sotto' }, r.codice, ' · ', bModifica, chipMod,
+            r.prodotto_id && r.ps === ctx.societa() ? el('span', { class: 'chip info', text: T.da_prodotto }) : null,
+            r.facoltativa ? el('span', { class: 'chip info', text: T.facoltativa }) : null,
             chip ? el('span', { class: 'chip info', text: chip }) : null,
             !a ? el('span', { class: 'chip neg', text: T.fuori_listino }) : null,
             a && !ammesso(a, l, v) ? el('span', { class: 'chip warn', text: T.non_in_valuta(v) }) : null),
-          rif,
-          r.aperta ? null : descrizioneBreve(senzaCr(r.descrizione) || (a ? descListino(a, l) : '')),
-          nota),
-        el('td', { class: 'num' }, q),
-        el('td', { class: 'num' }, pl === null ? p : prezzoBox,
+          rif, nota),
+        el('td', { class: 'num', 'data-et': T.col_quantita }, q),
+        el('td', { class: 'num', 'data-et': T.col_prezzo }, pl === null ? p : prezzoBox,
           a ? el('span', { class: 'sotto', text: '/ ' + inLingua(a.unita, l) }) : null),
-        el('td', { class: 'num' }, s),
-        el('td', { class: 'centro' }, fac),
+        el('td', { class: 'num', 'data-et': T.col_sconto + ' %' }, s),
         netto,
-        el('td', { class: 'azioni centro' },
-          el('button', { class: 'btn piccolo' + (r.aperta ? ' attivo' : ''), type: 'button', text: '✎', title: T.modifica_voce,
-            'aria-label': T.modifica_voce, 'aria-expanded': String(r.aperta), disabled: !a,
-            onclick: () => { r.aperta = !r.aperta; disegnaRighe(); } }),
-          el('button', { class: 'btn piccolo', type: 'button', text: '↑', title: T.su, 'aria-label': T.su, disabled: i === 0, onclick: () => sposta(-1) }),
-          el('button', { class: 'btn piccolo', type: 'button', text: '↓', title: T.giu, 'aria-label': T.giu, disabled: i === righe.length - 1, onclick: () => sposta(1) }),
-          el('button', { class: 'btn piccolo neg', type: 'button', text: '✕', title: T.togli, 'aria-label': T.togli,
-            onclick: () => { righe.splice(i, 1); disegnaRighe(); disegnaRisultati(); avvisa(); } })));
+        el('td', { class: 'azioni' }, bMenu));
       return pannello ? [tr, pannello.tr] : tr;
     }
 
-    // «Modifica»: nome, descrizione e prezzo della voce; «Torna al listino»; «Salva tra i prodotti modificati»
+    function apri(r) {
+      r.aperta = !r.aperta;
+      disegnaRighe({ k: r.k, su: r.aperta ? 'pn' : 'modifica' });
+    }
+    function vociMenu(r, i, a, libera) {
+      const sposta = d => () => { const j = i + d; [righe[i], righe[j]] = [righe[j], righe[i]]; disegnaRighe({ k: r.k, su: 'menu' }); avvisa(); };
+      return [
+        a ? { testo: r.aperta ? T.chiudi_modifica : T.modifica_voce, fai: () => apri(r) } : null,
+        a && !r.conNota ? { testo: T.nota_aggiungi, fai: () => { r.conNota = true; disegnaRighe({ k: r.k, su: 'nota' }); } } : null,
+        { testo: r.facoltativa ? T.facoltativa_no : T.facoltativa_si,
+          fai: () => { r.facoltativa = !r.facoltativa; disegnaRighe({ k: r.k, su: 'menu' }); avvisa(); } },
+        a && (modificata(r) || libera) ? { testo: T.pm_salva, fai: () => salvaProdotto(r) } : null,
+        i > 0 ? { testo: T.su, fai: sposta(-1) } : null,
+        i < righe.length - 1 ? { testo: T.giu, fai: sposta(1) } : null,
+        { testo: T.togli, classe: 'neg', fai: () => togli(r) },
+      ];
+    }
+    // con il salvataggio automatico una voce tolta per sbaglio si rimette da qui
+    function togli(r) {
+      const i = righe.indexOf(r);
+      if (i < 0) return;
+      righe.splice(i, 1);
+      disegnaRighe(); disegnaRisultati(); avvisa();
+      const b = el('button', { class: 'btn link', type: 'button', text: T.rimetti, onclick: () => {
+        if (righe.length >= 100) { avviso(T.massimo_righe, true); return; }
+        righe.splice(Math.min(i, righe.length), 0, r);
+        nascondiTolta(); disegnaRighe({ k: r.k, su: 'menu' }); disegnaRisultati(); avvisa();
+      } });
+      metti(boxTolta, T.tolta(nomeOra(r, ctx.lingua())) + ' ', b);
+      boxTolta.hidden = false;
+      b.focus({ preventScroll: true });
+    }
+    const nascondiTolta = () => { boxTolta.hidden = true; boxTolta.replaceChildren(); };
+
+    // «Modifica»: nome, descrizione e prezzo della voce; «Torna al listino»; «Salva come fuori listino»
     function pannelloModifica(r, a, pl, libera, l, v) {
       const vivo = (x, campo) => { x.addEventListener('input', () => { r[campo] = x.value; aggiornaConti(); avvisa(); }); return x; };
       const inNome = libera ? null : vivo(el('input', { type: 'text', maxlength: 200, autocomplete: 'off',
@@ -1308,9 +1734,9 @@
       bSalvaPm.addEventListener('click', () => salvaProdotto(r, msg, bSalvaPm));
       const torna = () => {
         r.nome = libera ? r.nome : ''; r.descrizione = ''; if (pl !== null) r.prezzo = ''; r.prodotto_id = null;
-        disegnaRighe(); avvisa();
+        disegnaRighe({ k: r.k, su: 'pn' }); avvisa();
       };
-      const tr = el('tr', { class: 'modifica-voce' }, el('td', { colspan: 7 },
+      const tr = el('tr', { class: 'modifica-voce' }, el('td', { colspan: 6 },
         el('div', { class: 'pannello-voce' },
           el('p', { class: 'aiuto', text: libera ? T.modifica_libera_aiuto : T.modifica_aiuto }),
           el('div', { class: 'modulo' },
@@ -1318,17 +1744,17 @@
             inPrezzo ? campo(T.prezzo_voce, inPrezzo, T.prezzo_voce_aiuto(soldi(pl, v))) : null,
             campo(T.descrizione_voce, inDesc, T.descrizione_aiuto, 'largo')),
           el('div', { class: 'azioni-modulo' },
-            libera ? null : el('button', { class: 'btn', type: 'button', text: T.torna_listino, onclick: torna }),
             bSalvaPm,
-            el('button', { class: 'btn link', type: 'button', text: T.chiudi, onclick: () => { r.aperta = false; disegnaRighe(); } })),
+            libera ? null : el('button', { class: 'btn', type: 'button', text: T.torna_listino, onclick: torna }),
+            el('button', { class: 'btn link', type: 'button', text: T.chiudi, onclick: () => apri(r) })),
+          el('p', { class: 'nota-campo', text: T.pm_salva_aiuto }),
           msg)));
-      return { tr, prezzo: inPrezzo };
+      return { tr, prezzo: inPrezzo, primo: inNome || inDesc };
     }
 
     function aggiornaConti() {
       const l = ctx.lingua(), v = ctx.valuta();
       const c = contiOra();
-      let nMod = 0;
       righe.forEach((r, i) => {
         const x = vivi.get(r.k);
         if (!x) return;
@@ -1339,14 +1765,13 @@
         x.netto.classList.toggle('fuori', r.facoltativa);
         x.q.classList.toggle('errato', !valido(leggiNumero(r.quantita), 0.01, 1000000));
         const p = leggiNumero(r.prezzo), pErr = p !== null && !valido(p, 0, 10000000);
-        if (x.p) x.p.classList.toggle('errato', pErr);
+        if (x.p) { x.p.classList.toggle('errato', pErr); x.p.classList.toggle('da-completare', p === null && !r.facoltativa); }
         if (x.pp) x.pp.classList.toggle('errato', pErr);
         const s = leggiNumero(r.sconto);
         x.s.classList.toggle('errato', s !== null && !valido(s, 0, 100));
         if (x.nome) x.nome.classList.toggle('errato', !pulito(r.nome));
         // nome, prezzo e segno «modificata» seguono quello che si scrive in «Modifica»
         const a = articolo(r.codice), pl = prezzoListino(r.codice), mod = modificata(r);
-        if (mod) nMod++;
         if (x.nomeEl) x.nomeEl.textContent = nomeOra(r, l);
         x.chipMod.hidden = !mod;
         if (x.prezzoBox) {
@@ -1354,23 +1779,18 @@
           metti(x.prezzoBox, soldi(proprio ? p : pl, v),
             proprio ? el('span', { class: 'sotto barrato', text: T.listino_breve + ' ' + soldi(pl, v) }) : null);
         }
-        x.rif.hidden = !mod;
-        if (mod && a) {
-          const d = perDb(r);
-          x.rif.textContent = T.listino_era([d.nome !== null ? '«' + inLingua(a.nome, l) + '»' : null,
-            d.prezzo !== null && pl !== null ? soldi(pl, v) : null, d.descrizione !== null ? T.descrizione_cambiata : null].filter(Boolean).join(' · '));
-        }
+        const d = mod && a ? perDb(r) : null;
+        const era = d ? [d.nome !== null ? '«' + inLingua(a.nome, l) + '»' : null, d.descrizione !== null ? T.descrizione_cambiata : null].filter(Boolean) : [];
+        x.rif.hidden = !era.length;
+        if (era.length) x.rif.textContent = T.listino_era(era.join(' · '));
       });
-      const sf = leggiNumero(inSconto.value);
-      inSconto.classList.toggle('errato', sf !== null && !valido(sf, 0, 100));
-      metti(boxTotali, tabellaTotali(c, v, scontoFinale(), nMod),
-        righe.some(r => r.facoltativa) ? el('p', { class: 'nota-campo', text: T.facoltative_fuori }) : null);
+      inSconto.classList.toggle('errato', !scontoOk());
     }
 
-    // ricerca nel listino o fra i prodotti modificati della società
+    // ---- ricerca, sopra la tabella: nel listino o fra i fuori listino della società
+    let fonte = 'listino';
     const cerca = el('input', { type: 'search', class: 'cerca-testo', maxlength: 60, placeholder: T.cerca_listino, 'aria-label': T.cerca_listino });
-    const selFonte = el('select', { class: 'filtro', 'aria-label': T.fonte },
-      el('option', { value: 'listino', text: T.fonte_listino }), el('option', { value: 'pm', text: T.fonte_modificati }));
+    const fonti = ['listino', 'pm'].map(f => ({ f, b: el('button', { type: 'button', role: 'tab', onclick: () => { fonte = f; disegnaRisultati(); } }) }));
     const selFam = el('select', { class: 'filtro', 'aria-label': T.famiglia });
     const selMar = el('select', { class: 'filtro', 'aria-label': T.marchio });
     const boxRis = el('div', { class: 'listino-ris' });
@@ -1392,9 +1812,9 @@
       marcaPredefinita = pred;
       selMar.value = mar.has(scelto) ? scelto : '';
     }
+    const paroleCercate = () => normale(cerca.value).split(/\s+/).filter(Boolean);
     function trova() {
-      const l = ctx.lingua(), v = ctx.valuta();
-      const parole = normale(cerca.value).split(/\s+/).filter(Boolean);
+      const l = ctx.lingua(), v = ctx.valuta(), parole = paroleCercate();
       if (!parole.length && !selFam.value) return null;
       return LISTINO_ORDINE.filter(a => ammesso(a, l, v)
         && (!selFam.value || inLingua(a.famiglia, 'it') === selFam.value)
@@ -1402,20 +1822,30 @@
         && parole.every(p => normale([a.codice, inLingua(a.nome, 'it'), inLingua(a.nome, 'en'),
           inLingua(a.famiglia, 'it'), inLingua(a.famiglia, 'en'), a.marchio].join(' ')).includes(p)));
     }
+    function trovaPm() {
+      const elenco = PM.get(chiavePm()), parole = paroleCercate();
+      return !Array.isArray(elenco) ? null : elenco.filter(m => parole.every(p => normale([m.codice, m.nome, m.deal_titolo, m.cliente,
+        (m.listino || {}).nome].join(' ')).includes(p)));
+    }
     function disegnaRisultati() {
-      const pm = selFonte.value === 'pm';
+      const pm = fonte === 'pm', salvati = trovaPm();
+      for (const x of fonti) {
+        x.b.setAttribute('aria-selected', String(x.f === fonte));
+        // quanti fuori listino corrispondono alla ricerca: si vede anche mentre si cerca nel listino
+        metti(x.b, x.f === 'listino' ? T.fonte_listino : T.fonte_modificati, x.f === 'pm' && salvati ? el('span', { class: 'n', text: ' ' + salvati.length }) : null);
+      }
       selFam.hidden = pm; selMar.hidden = pm;
       cerca.placeholder = pm ? T.cerca_modificati : T.cerca_listino;
       cerca.setAttribute('aria-label', cerca.placeholder);
-      if (pm) { disegnaPm(); return; }
+      if (pm) { disegnaPm(salvati); return; }
       const ris = trova();
-      if (ris === null) { metti(boxRis, el('p', { class: 'aiuto', text: T.listino_aiuto })); return; }
+      if (ris === null) { metti(boxRis); return; }
       if (!ris.length) { metti(boxRis, el('p', { class: 'vuoto', text: T.listino_nessuno })); return; }
       const l = ctx.lingua(), v = ctx.valuta(), pieno = righe.length >= 100;
       metti(boxRis,
         pieno ? el('p', { class: 'msg err', text: T.massimo_righe }) : null,
         el('ul', { class: 'listino-lista' }, ris.slice(0, 40).map(a => el('li', null,
-          el('button', { class: 'btn piccolo', type: 'button', text: T.aggiungi, disabled: pieno, onclick: () => aggiungi(a.codice) }),
+          el('button', { class: 'btn piccolo', type: 'button', text: T.aggiungi, 'aria-label': T.aggiungi + ': ' + (inLingua(a.nome, l) || a.codice), disabled: pieno, onclick: () => aggiungi(a.codice) }),
           el('span', { class: 'voce' },
             el('span', { class: 'nome-articolo', text: inLingua(a.nome, l) || a.codice }),
             el('span', { class: 'sotto', text: [a.codice, inLingua(a.famiglia, lingua), a.marchio].filter(Boolean).join(' · ') })),
@@ -1425,140 +1855,158 @@
         ris.length > 40 ? el('p', { class: 'aiuto', text: T.listino_troppi(ris.length) }) : null);
     }
 
-    // prodotti modificati: si leggono una volta per società, lingua e valuta dell'offerta
+    // ---- fuori listino: si leggono una volta per società, lingua e valuta dell'offerta
     const PM = new Map();
+    let rinomino = null;   // l'id del prodotto di cui si sta scrivendo il nome
     const chiavePm = () => [ctx.societa(), ctx.lingua(), ctx.valuta()].join('|');
     async function caricaPm() {
       const c = chiavePm();
       PM.set(c, null);
-      disegnaRisultati();
       let r;
       try { r = await rpc('prodotti_modificati_elenco', { filtri: { societa_id: ctx.societa(), lingua: ctx.lingua(), valuta: ctx.valuta() } }); }
       catch (e) { PM.set(c, { errore: testoErrore(e) }); }
       if (r !== undefined) PM.set(c, r || []);
-      if (selFonte.value === 'pm' && chiavePm() === c) disegnaRisultati();
+      if (chiavePm() === c) disegnaRisultati();
     }
-    function disegnaPm() {
+    const suTutti = f => { for (const [c, lista] of PM) if (Array.isArray(lista)) PM.set(c, f(lista)); };
+    function disegnaPm(ris) {
       const c = chiavePm();
-      if (!PM.has(c)) { caricaPm(); return; }
+      if (!PM.has(c)) caricaPm();
       const elenco = PM.get(c);
       if (elenco === null) { metti(boxRis, el('p', { class: 'carica', text: T.carico })); return; }
       if (!Array.isArray(elenco)) {
-        metti(boxRis, el('p', { class: 'msg err', text: elenco.errore },
-          ' ', el('button', { class: 'btn link', type: 'button', text: T.riprova, onclick: caricaPm })));
+        metti(boxRis, el('p', { class: 'msg err' }, elenco.errore,
+          ' ', el('button', { class: 'btn link', type: 'button', text: T.riprova, onclick: () => { caricaPm(); disegnaRisultati(); } })));
         return;
       }
       if (!elenco.length) { metti(boxRis, el('p', { class: 'vuoto', text: T.pm_nessuno })); return; }
+      if (!ris.length) { metti(boxRis, el('p', { class: 'vuoto', text: T.pm_nessuno_ricerca })); return; }
       const v = ctx.valuta(), pieno = righe.length >= 100;
-      const parole = normale(cerca.value).split(/\s+/).filter(Boolean);
-      const ris = elenco.filter(m => parole.every(p => normale([m.codice, m.nome, m.deal_titolo, m.cliente,
-        (m.listino || {}).nome].join(' ')).includes(p)));
-      if (!ris.length) { metti(boxRis, el('p', { class: 'vuoto', text: T.listino_nessuno })); return; }
       metti(boxRis,
         el('p', { class: 'aiuto', text: T.pm_aiuto }),
         pieno ? el('p', { class: 'msg err', text: T.massimo_righe }) : null,
-        el('ul', { class: 'listino-lista' }, ris.slice(0, 40).map(m => {
-          const lp = m.listino && m.listino.prezzo !== null && m.listino.prezzo !== undefined ? Number(m.listino.prezzo) : null;
-          return el('li', null,
-            el('button', { class: 'btn piccolo', type: 'button', text: T.aggiungi, disabled: pieno || !articolo(m.codice), onclick: () => aggiungiProdotto(m) }),
-            el('span', { class: 'voce' },
-              el('span', { class: 'nome-articolo', text: m.nome }),
-              el('span', { class: 'sotto', text: [m.codice, m.deal_titolo, m.cliente].filter(Boolean).join(' · ') }),
-              el('span', { class: 'sotto', text: T.pm_salvato(nomeCognome(m.creato_da) || '—', data(m.creato_il)) })),
-            el('span', { class: 'prezzo' },
-              m.prezzo === null || m.prezzo === undefined ? el('span', { class: 'chip info', text: T.prezzo_in_offerta }) : soldi(m.prezzo, v),
-              lp !== null && lp !== Number(m.prezzo) ? el('span', { class: 'sotto barrato', text: T.listino_breve + ' ' + soldi(lp, v) }) : null,
-              m.mio || (io && io.puo_listino) ? el('span', { class: 'sotto' },
-                el('button', { class: 'btn link', type: 'button', text: T.archivia, onclick: ev => archiviaPm(m, ev.currentTarget) })) : null));
-        })),
+        el('ul', { class: 'listino-lista' }, ris.slice(0, 40).map(m => (rinomino === m.id ? rigaRinomina(m) : rigaPm(m, v, pieno)))),
         ris.length > 40 ? el('p', { class: 'aiuto', text: T.listino_troppi(ris.length) }) : null);
+    }
+    function rigaPm(m, v, pieno) {
+      const lp = m.listino && m.listino.prezzo !== null && m.listino.prezzo !== undefined ? Number(m.listino.prezzo) : null;
+      const nomeListino = (m.listino || {}).nome;
+      return el('li', null,
+        el('button', { class: 'btn piccolo', type: 'button', text: T.aggiungi, 'aria-label': T.aggiungi + ': ' + m.nome, disabled: pieno || !articolo(m.codice), onclick: () => aggiungiProdotto(m) }),
+        el('span', { class: 'voce' },
+          el('span', { class: 'nome-articolo', text: m.nome }),
+          el('span', { class: 'sotto', text: [m.codice, nomeListino && nomeListino !== m.nome ? T.listino_era('«' + nomeListino + '»') : null].filter(Boolean).join(' · ') }),
+          el('span', { class: 'sotto', text: [T.pm_salvato(nomeCognome(m.creato_da) || '—', data(m.creato_il)), m.cliente || m.deal_titolo].filter(Boolean).join(' · ') })),
+        el('span', { class: 'prezzo' },
+          m.prezzo === null || m.prezzo === undefined ? el('span', { class: 'chip info', text: T.prezzo_in_offerta }) : soldi(m.prezzo, v),
+          lp !== null && lp !== Number(m.prezzo) ? el('span', { class: 'sotto barrato', text: T.listino_breve + ' ' + soldi(lp, v) }) : null,
+          m.mio || io.puo_listino ? el('span', { class: 'azioni-pm' },
+            el('button', { class: 'btn link', type: 'button', text: T.rinomina, 'data-rinomina': m.id, 'aria-label': T.rinomina + ': ' + m.nome, onclick: () => { rinomino = m.id; disegnaRisultati(); } }),
+            el('button', { class: 'btn link', type: 'button', text: T.archivia, 'aria-label': T.archivia + ': ' + m.nome, onclick: ev => archiviaPm(m, ev.currentTarget) })) : null));
+    }
+    function rigaRinomina(m) {
+      const x = el('input', { type: 'text', maxlength: 200, value: m.nome, autocomplete: 'off' });
+      const msg = el('span', { class: 'aiuto', role: 'status', text: T.rinomina_aiuto });
+      const bSalva = el('button', { class: 'btn primary', type: 'submit', text: T.salva_nome });
+      const chiudi = () => {
+        rinomino = null; disegnaRisultati();
+        const b = [...boxRis.querySelectorAll('[data-rinomina]')].find(n => n.dataset.rinomina === m.id);
+        if (b) b.focus();
+      };
+      const f = el('form', { class: 'rinomina' }, campo(T.nuovo_nome, x), msg,
+        el('div', { class: 'fila' }, bSalva, el('button', { class: 'btn', type: 'button', text: T.annulla, onclick: chiudi })));
+      const errore = t => { msg.textContent = t; msg.className = 'aiuto errore'; x.focus(); };
+      x.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); chiudi(); } });
+      f.addEventListener('submit', async e => {
+        e.preventDefault();
+        const nome = pulito(x.value);
+        if (!nome) { errore(T.err_nome_mancante); return; }
+        if (nome === m.nome) { chiudi(); return; }
+        bSalva.disabled = true;
+        let r;
+        try { r = await rpc('prodotto_modificato_rinomina', { p_id: m.id, p_nome: nome }); }
+        catch (err) { bSalva.disabled = false; errore(testoErrore(err)); return; }
+        suTutti(lista => lista.map(y => (y.id === m.id ? r : y)));
+        avviso(T.pm_rinominato(r.nome));
+        chiudi();
+      });
+      setTimeout(() => { x.focus(); x.select(); });
+      return el('li', { class: 'in-rinomina' }, f);
     }
     async function archiviaPm(m, b) {
       if (!await conferma(T.archivia_titolo, T.archivia_testo(m.nome), T.archivia, 'primary')) return;
       b.disabled = true;
       try { await rpc('prodotto_modificato_archivia', { p_id: m.id, p_attivo: false }); }
       catch (e) { b.disabled = false; avviso(testoErrore(e), true); return; }
-      for (const [c, lista] of PM) if (Array.isArray(lista)) PM.set(c, lista.filter(x => x.id !== m.id));
+      suTutti(lista => lista.filter(x => x.id !== m.id));
       avviso(T.pm_archiviato(m.nome));
       disegnaRisultati();
     }
+    // dal pannello «Modifica» (con il suo messaggio) o dal menu della voce (con l'avviso in basso)
     async function salvaProdotto(r, msg, b) {
-      const scrivi = (t, err) => { msg.textContent = t || ''; msg.className = 'msg' + (err ? ' err' : ''); };
-      if (ctx.societa() !== o.societa_id || ctx.lingua() !== o.lingua || ctx.valuta() !== o.valuta) { scrivi(T.pm_salva_prima, true); return; }
+      const scrivi = (t, err) => {
+        if (msg) { msg.textContent = t || ''; msg.className = 'msg' + (err ? ' err' : ''); } else if (err) avviso(t, true);
+      };
       const libera = rigaLibera(r.codice);
-      if (!modificata(r) && !(libera && pulito(r.nome))) { scrivi(T.pm_niente, true); return; }
+      if (!modificata(r) && !(libera && pulito(r.nome))) { scrivi(libera ? T.err_nome_mancante : T.pm_niente, true); return; }
       const p = leggiNumero(r.prezzo);
       if (p !== null && !valido(p, 0, 10000000)) { scrivi(T.err_prezzo_non_valido, true); return; }
       if (senzaCr(r.descrizione).length > 4000) { scrivi(T.err_descrizione_lunga, true); return; }
+      if (b) b.disabled = true;
+      scrivi(T.salvo);
+      // società, lingua e valuta del prodotto sono quelle dell'offerta salvata: prima si salva quella
+      const altra = () => ctx.societa() !== o.societa_id || ctx.lingua() !== o.lingua || ctx.valuta() !== o.valuta;
+      if (altra()) await ctx.salvaPrima();
+      if (altra()) { if (b) b.disabled = false; scrivi(T.pm_salva_prima, true); return; }
       const x = perDb(r);
-      b.disabled = true; scrivi(T.salvo);
       let m;
       try {
         m = await rpc('prodotto_modificato_salva', { p_offerta: o.id,
           dati: { codice: r.codice, nome: x.nome, descrizione: x.descrizione, prezzo: x.prezzo } });
-      } catch (e) { b.disabled = false; scrivi(testoErrore(e), true); return; }
+      } catch (e) { if (b) b.disabled = false; scrivi(testoErrore(e), true); return; }
       r.prodotto_id = m.id;   // la voce ricorda da quale prodotto viene (si salva con l'offerta)
+      r.ps = m.societa_id;
       const c = chiavePm(), lista = PM.get(c);
       if (Array.isArray(lista)) PM.set(c, [m].concat(lista));
-      disegnaRighe(); disegnaRisultati(); avvisa();
+      disegnaRighe({ k: r.k, su: r.aperta ? 'modifica' : 'menu' }); disegnaRisultati(); avvisa();
       avviso(T.pm_salvato_ok(m.nome));
     }
 
-    function aggiungi(codice) {
+    function aggiunta(r, nome) {
       if (righe.length >= 100) return;
-      righe.push({ k: ++k, codice, quantita: '1', prezzo: '', sconto: '', facoltativa: false, nome: '', nota: '',
-        descrizione: '', prodotto_id: null, aperta: false });
-      disegnaRighe();
+      nascondiTolta();
+      righe.push(r);
+      disegnaRighe(rigaLibera(r.codice) && !r.nome ? { k: r.k, su: 'nome' } : null);
       if (righe.length >= 100) disegnaRisultati();
       avvisa();
-      avviso(T.aggiunta(nomeArticolo({ codice }, ctx.lingua())));
-      if (rigaLibera(codice)) vivi.get(k).nome.focus();
+      avviso(T.aggiunta(nome));
     }
-    function aggiungiProdotto(m) {
-      if (righe.length >= 100 || !articolo(m.codice)) return;
-      righe.push({ k: ++k, codice: m.codice, quantita: '1', prezzo: m.prezzo === null || m.prezzo === undefined ? '' : testoNumero(m.prezzo),
-        sconto: '', facoltativa: false, nome: m.nome || '', nota: '', descrizione: m.descrizione || '', prodotto_id: m.id, aperta: false });
-      disegnaRighe();
-      if (righe.length >= 100) disegnaRisultati();
-      avvisa();
-      avviso(T.aggiunta(m.nome));
-    }
+    const aggiungi = codice => aggiunta(nuova({ codice, quantita: 1 }, ctx.societa()), nomeArticolo({ codice }, ctx.lingua()));
+    const aggiungiProdotto = m => { if (articolo(m.codice)) aggiunta(nuova(Object.assign({}, m, { quantita: 1, sconto: 0, nota: '', prodotto_id: m.id }), m.societa_id), m.nome); };
     cerca.addEventListener('input', disegnaRisultati);
-    selFonte.addEventListener('change', disegnaRisultati);
     selFam.addEventListener('change', disegnaRisultati);
     selMar.addEventListener('change', disegnaRisultati);
-
-    const iniziali = JSON.stringify({ r: righe.map(perDb), s: scontoFinale() });
-    function cambiati() {
-      const d = {}, prima = JSON.parse(iniziali);
-      const ora = righe.map(perDb);
-      if (JSON.stringify(ora) !== JSON.stringify(prima.r)) d.righe = ora;
-      const sf = leggiNumero(inSconto.value);
-      const s = sf === null ? 0 : sf;
-      if (s !== prima.s) d.sconto_finale = s;
-      return d;
-    }
 
     opzioniFiltri();
     disegnaRighe();
     disegnaRisultati();
     const nodo = el('div', { class: 'card' },
-      el('h2', { text: T.voci_costo }),
+      el('h2', { text: T.passo_voci }),
       el('p', { class: 'spiega', text: T.righe_spiega }),
-      vuoto, boxTabella,
-      el('h3', { class: 'sottotitolo', text: T.aggiungi_voce }),
-      el('div', { class: 'filtri' }, selFonte, cerca, selFam, selMar),
-      boxRis,
-      el('h3', { class: 'sottotitolo', text: T.totali }),
-      el('div', { class: 'piede-righe' },
-        el('label', { class: 'campo sconto-totale' }, T.sconto_totale, inSconto, el('span', { class: 'aiuto', text: T.sconto_totale_aiuto })),
-        boxTotali));
-    return {
-      nodo, cambiati, controlla: errori, suModifica: f => ascolti.push(f), conti: contiOra, scontoFinale,
-      ridisegna: () => { disegnaRighe(); disegnaRisultati(); },
+      el('div', { class: 'linguette fonti', role: 'tablist', 'aria-label': T.fonte }, fonti.map(x => x.b)),
+      el('div', { class: 'filtri' }, cerca, selFam, selMar),
+      boxRis, vuoto, boxTabella, boxTolta);
+    return Object.assign({
+      nodo, sconto: campo(T.sconto_totale, inSconto, T.sconto_totale_aiuto), cerca,
+      suModifica: f => ascolti.push(f), conti: contiOra, scontoFinale,
+      ridisegna: () => { opzioniFiltri(); rinomino = null; disegnaRighe(); attiva(); disegnaRisultati(); },
+      attiva, modificate: () => righe.filter(modificata).length, facoltative: () => righe.some(r => r.facoltativa),
+      primoSenzaPrezzo: () => { const r = righe.find((x, i) => !x.facoltativa && contiOra().righe[i].prezzo === null); return r && vivi.get(r.k).p; },
       perAnteprima: () => righe.map(r => { const x = perDb(r);
         return Object.assign(perConti(r), { codice: r.codice, nome: x.nome, descrizione: x.descrizione, nota: x.nota }); }),
-    };
+    }, spia);
+    // i fuori listino si leggono quando serve: al primo ingresso nel passo, o se cambiano società, lingua o valuta
+    function attiva() { if (!nodo.closest('[hidden]') && !PM.has(chiavePm())) caricaPm(); }
   }
 
   // ------------------------------------------------------------------ fase B: emissione e documenti
@@ -1584,20 +2032,6 @@
     return null;
   }
   const controllaFile = f => (f.size > MAX_FILE ? T.err_file_grande : !estensione(f) ? T.err_file_tipo : null);
-
-  // Cosa manca per emettere, dai dati salvati: gli stessi controlli del database, per dirli tutti insieme.
-  function mancanze(o) {
-    const m = [], t = o.totali || {}, s = societa(o.societa_id), a = o.approvazione || {};
-    if (!(o.righe || []).some(r => !r.facoltativa)) m.push(T.manca_voci);
-    if (Number(t.senza_prezzo) > 0) m.push(T.manca_prezzi(Number(t.senza_prezzo)));
-    if (!pulito(o.titolo || '')) m.push(T.manca_titolo);
-    if (!(o.cliente || {}).nome) m.push(T.manca_cliente);
-    if (!(o.testi || {}).pagamento) m.push(T.manca_pagamento);
-    if (haSegnaposto(o)) m.push(T.manca_completare);
-    if (!s || !(s.termini || []).includes(o.lingua)) m.push(T.manca_tc);
-    if (a.serve && !a.valida && !io.puo_approvare) m.push(T.manca_approvazione);
-    return m;
-  }
 
   // Finestra che ferma la pagina mentre si emette o si creano i documenti.
   function progresso(testo) {
@@ -1657,18 +2091,19 @@
     }
   }
 
+  // Restituisce true se l'offerta è stata emessa.
   async function emetti(o, mio) {
     const prog = progresso(T.emetto);
     let r;
     try { r = await rpc('offerta_emetti', { p_id: o.id, p_modifiche: o.modifiche }); }
     catch (e) {
       prog.chiudi();
-      if (mio !== giro) return;
+      if (mio !== giro) return false;
       avviso(testoErrore(e), true);
-      if (e.codice === 'modificata_da_altri') { inSospeso = () => false; vistaOfferta(o.id); }
-      return;
+      if (e.codice === 'modificata_da_altri') { lasciaBozza(); vistaOfferta(o.id); }
+      return false;
     }
-    inSospeso = () => false;
+    lasciaBozza();
     const d = r.documento || {};
     try {
       await creaDocumenti(d, { pdf: r.file_pdf, word: r.file_docx }, prog.testo);
@@ -1677,13 +2112,14 @@
       console.error('Documenti non creati', e);
       avviso(T.documenti_ko(senzaPunto(testoErrore(e))), true);
       if (mio === giro) vistaOfferta(o.id);
-      return;
+      return true;
     }
     // con il PDF salvato, l'offerta va in Pipedrive (se previsto)
     const pd = await scriviPipedrive(o.id, 'emissione', d.revisione, statoPd(ultimaRevisione(r.offerta || {})), prog);
     prog.chiudi();
     avviso(T.emessa_ok(d.codice + ' rev. ' + d.revisione) + pd.testo, pd.errore);
     if (mio === giro) vistaOfferta(o.id);
+    return true;
   }
 
   // ------------------------------------------------------------------ Pipedrive (fase C)
@@ -1757,6 +2193,10 @@
     if (mio === giro) vistaOfferta(o.id);
   }
 
+  function nomeFirmata(o, v) {
+    return `${o.codice || 'offerta'}-rev${v.revisione}-${T.firmata_nome}.${(v.firmata.match(/\.(pdf|jpg|png)$/i) || [])[1] || 'pdf'}`;
+  }
+
   function schedaDocumenti(o, mio) {
     const revs = (o.revisioni || []).slice().sort((a, b) => b.revisione - a.revisione);
     const conPd = revs.some(v => statoPd(v) && statoPd(v) !== 'non_previsto');
@@ -1766,8 +2206,7 @@
     function firmata(v) {
       if (!v.firmata) return '—';
       const est = (v.firmata.match(/\.(pdf|jpg|png)$/i) || [])[1] || 'pdf';
-      const nome = `${o.codice || 'offerta'}-rev${v.revisione}-${T.firmata_nome}.${est}`;
-      if (v.firmata_presente) return scarica(true, v.firmata, nome);
+      if (v.firmata_presente) return scarica(true, v.firmata, nomeFirmata(o, v));
       // esito salvato ma file non arrivato: si carica nello stesso posto, con lo stesso tipo
       const input = el('input', { type: 'file', accept: est === 'pdf' ? '.pdf,application/pdf' : est === 'png' ? '.png,image/png' : '.jpg,.jpeg,image/jpeg', hidden: true });
       input.addEventListener('change', async () => {
@@ -1807,8 +2246,8 @@
 
   // crm_11: il link all'offerta per il cliente. Il CRM non conosce il link (ne tiene solo l'impronta): lo mostra
   // solo appena creato; per il resto sta nel campo «Proposal Link» del deal. Rifare e spegnere passano da
-  // crm-pipedrive-scrivi, che aggiorna anche il campo del deal.
-  function schedaLink(o, mio) {
+  // crm-pipedrive-scrivi, che aggiorna anche il campo del deal. «suCambio» riceve lo stato nuovo del link.
+  function schedaLink(o, mio, suCambio) {
     if (!o.pipedrive_previsto || !(o.revisione > 0)) return null;
     const corpo = el('div', null, el('p', { class: 'spiega', text: T.link_carico }));
     const card = el('div', { class: 'card' }, el('h2', { text: T.link_titolo }), el('p', { class: 'spiega', text: T.link_spiega }), corpo);
@@ -1841,6 +2280,7 @@
         const x = await pipedrive({ azione, offerta_id: o.id }, 'crm-pipedrive-scrivi');
         avviso(crea ? T.link_creato : rifai ? T.link_rifatto : T.link_spento_ok);
         disegna(x && x.link, rifai && x ? x.url : null);
+        if (suCambio && mio === giro && x && x.link) suCambio(x.link);
       } catch (e) {
         avviso(T.link_ko(senzaPunto(testoErrore(e))), true);
         carica();
@@ -1856,7 +2296,8 @@
 
   // Approvazione delle condizioni particolari: il commerciale chiede, chi può approvare approva o respinge.
   // Non cambia il contatore delle modifiche: l'OK vale finché nessuno salva.
-  function schedaApprovazione(o, mio, nonSalvate) {
+  // «salvaPrima» salva quello che è rimasto fuori, «fatto» riceve l'offerta aggiornata.
+  function schedaApprovazione(o, mio, salvaPrima, fatto, ricarica) {
     const a = o.approvazione || {};
     const chi = x => nomeCognome(x && x.da) || '—', quando = x => dataOra(x && x.il);
     const riga = (testo, x, classe) => el('div', { class: 'appr-riga' + (classe ? ' ' + classe : '') },
@@ -1880,24 +2321,25 @@
          el('button', { class: 'btn neg', type: 'button', text: T.respingi, onclick: () => fai('respingi') })]
       : [el('button', { class: 'btn primary', type: 'button', text: T.chiedi_approvazione, onclick: () => fai('chiedi') })];
     async function fai(azione) {
-      msg.className = 'msg err';
-      if (nonSalvate()) { msg.textContent = T.appr_prima_salva; return; }
       const testo = pulito(nota.value) || null;
+      msg.className = 'msg err';
       if (azione === 'respingi' && !testo) { msg.textContent = T.err_motivo_mancante; nota.focus(); return; }
       msg.className = 'msg'; msg.textContent = '';
       bottoni.forEach(b => { b.disabled = true; });
       try {
+        if (!await salvaPrima()) throw new Errore('appr_prima_salva');
+        if (mio !== giro) return;
         const nuova = await rpc('offerta_approvazione', { p_id: o.id, p_modifiche: o.modifiche, p_azione: azione, p_nota: testo });
         if (mio !== giro) return;
         avviso({ chiedi: T.richiesta_ok, approva: T.approvata_ok, respingi: T.respinta_ok }[azione]);
-        disegnaOfferta(nuova, mio);
+        fatto(nuova);
       } catch (e) {
         if (mio !== giro) return;
         bottoni.forEach(b => { b.disabled = false; });
         msg.className = 'msg err';
         msg.textContent = testoErrore(e);
         if (e.codice === 'modificata_da_altri') {
-          msg.append(' ', el('button', { class: 'btn link', type: 'button', text: T.ricarica, onclick: () => { inSospeso = () => false; vistaOfferta(o.id); } }));
+          msg.append(' ', el('button', { class: 'btn link', type: 'button', text: T.ricarica, onclick: ricarica }));
         }
       }
     }
@@ -1906,67 +2348,234 @@
       el('div', { class: 'azioni-modulo' }, bottoni), msg);
   }
 
-  // Esito di un'offerta emessa. Si può correggere: il database tiene ogni cambio nel registro.
-  function schedaEsito(o, mio) {
-    const e = o.esito, ultima = ultimaRevisione(o);
-    const oltre = o.stato === 'emessa' && ultima && ultima.scade_il && ultima.scade_il < oggiRoma();
-    const attuale = e
-      ? el('div', { class: 'appr-riga' },
-          el('p', { text: T.esito_attuale(T['stato_' + e.stato] || e.stato, nomeCognome(e.da) || '—', dataOra(e.il)) }),
-          e.nota ? el('p', { class: 'appr-nota', text: '«' + e.nota + '»' }) : null,
-          notaPipedrive(o, e, mio))
-      : el('p', { class: 'spiega', text: T.esito_nessuno });
-    const sel = el('select', null, el('option', { value: '', text: T.scegli }),
-      ['accettata', 'rifiutata', 'scaduta', 'annullata'].map(s => el('option', { value: s, text: T['stato_' + s] })),
-      o.stato !== 'emessa' ? el('option', { value: 'emessa', text: T.esito_togli }) : null);
-    const nota = el('textarea', { rows: 2, maxlength: 1000 });
-    const etNota = el('span', { text: T.esito_nota });
-    const file = el('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png' });
-    const campoFile = campo(T.copia_firmata, file, T.copia_aiuto, 'largo');
-    const msg = el('p', { class: 'msg', role: 'status' });
-    const bSalva = el('button', { class: 'btn primary', type: 'button', text: T.salva_esito });
-    const motivo = () => ['rifiutata', 'annullata'].includes(sel.value);
-    const aggiorna = () => { etNota.textContent = motivo() ? T.esito_motivo : T.esito_nota; campoFile.hidden = sel.value !== 'accettata'; };
-    sel.addEventListener('change', aggiorna);
-    aggiorna();
-    bSalva.addEventListener('click', async () => {
-      const esito = sel.value, testo = pulito(nota.value) || null;
-      const f = esito === 'accettata' ? file.files[0] : null;
-      msg.className = 'msg err';
-      if (!esito) { msg.textContent = T.err_scegli_esito; sel.focus(); return; }
-      if (motivo() && !testo) { msg.textContent = T.err_motivo_mancante; nota.focus(); return; }
-      const errFile = f ? controllaFile(f) : null;
-      if (errFile) { msg.textContent = errFile; return; }
-      msg.className = 'msg'; msg.textContent = '';
-      bSalva.disabled = true;
-      let r;
-      try { r = await rpc('offerta_esito', { p_id: o.id, p_esito: esito, p_nota: testo, p_file: f ? estensione(f) : null }); }
-      catch (err) {
+  // ------------------------------------------------------------------ offerta emessa: a che punto è e che cosa fare adesso
+
+  const SCHEDE = ['contenuto', 'documenti', 'link'];
+
+  function disegnaEmessa(o, mio, sezione, link) {
+    const ultima = ultimaRevisione(o), e = o.esito;
+    const oltre = o.stato === 'emessa' && !!ultima && !!ultima.scade_il && ultima.scade_il < oggiRoma();
+    const boxTraccia = el('ol', { class: 'traccia' }), boxPasso = el('section', { class: 'card passo-dopo', 'aria-live': 'polite' });
+    let modulo = null;   // «annullata» o «firmata»: il modulo aperto al posto del passo
+
+    const bottone = (testo, classe, fai) => el('button', { class: 'btn' + (classe ? ' ' + classe : ''), type: 'button', text: testo, onclick: ev => fai(ev.currentTarget) });
+    const apriDeal = primario => el('a', { class: 'btn' + (primario ? ' primary' : ''), href: linkDeal(o.deal_id), target: '_blank', rel: 'noopener noreferrer', text: T.apri_deal });
+    const scaricaPdf = () => (ultima && ultima.pdf ? bottone(T.scarica_pdf, '', () => scaricaFile(ultima.file_pdf)) : null);
+    const collega = (testo, fai) => el('button', { class: 'btn link', type: 'button', text: testo, onclick: ev => fai(ev.currentTarget) });
+    const linkOfferta = x => el('a', { href: indirizzo(x.id), text: (x.codice || x.titolo) + (x.revisione > 1 ? ' rev. ' + x.revisione : '') });
+    function apriModulo(m) { modulo = m; disegnaPasso(); const x = boxPasso.querySelector('textarea, input, button'); if (x) x.focus(); }
+
+    // Rilegge il deal in Pipedrive e poi l'offerta: se qualcosa è cambiato, la pagina si ridisegna. «b» è il bottone
+    // «Controlla adesso»; senza bottone si fa in silenzio e non si disturba chi ha un modulo o una finestra aperta.
+    const comeSta = x => JSON.stringify([x.stato, x.revisione, x.modifiche, x.esito, !!x.da_scegliere, x.altre_offerte || []]);
+    async function controlla(b, ritorno) {
+      if (b) b.disabled = true;
+      try {
+        const n = await leggiStati(o.id);
+        if (mio === giro && (n || b || ritorno)) {
+          const nuova = await rpc('offerta_leggi', { p_id: o.id });
+          if (mio !== giro) return;
+          if (comeSta(nuova) !== comeSta(o)) {
+            if (b || (!modulo && !document.querySelector('.velo'))) { cacheOfferta = nuova; vistaOfferta(o.id); }
+            return;
+          }
+          if (b) avviso(o.stato === 'emessa' && !o.da_scegliere ? T.deal_ancora_aperto : T.deal_come_prima);
+        }
+      } catch (e) {
         if (mio !== giro) return;
-        bSalva.disabled = false;
-        msg.className = 'msg err'; msg.textContent = testoErrore(err);
-        return;
+        if (e.codice === 'offerta_non_trovata') { vistaOfferta(o.id); return; }
+        if (b) avviso(testoErrore(e), true);
       }
-      const stPd = statoPd(r && r.esito);
-      const prog = f && r && r.carica ? progresso(T.carico_file) : daScrivere(stPd) ? progresso(T.aggiorno_pipedrive) : null;
-      let esitoMsg = T.esito_salvato, esitoErr = false;
-      if (f && r && r.carica) {
-        try { await caricaFile(r.carica, f, TIPI[estensione(f)]); }
-        catch (err) { esitoMsg = T.firmata_ko(senzaPunto(testoErrore(err))); esitoErr = true; }
+      if (b) b.disabled = false;
+    }
+
+    // ---- la linea: emessa, mandata, esito
+    function disegnaTraccia() {
+      const aperta = apertaDalCliente(link, ultima && ultima.emessa_il), chiusa = o.stato !== 'emessa';
+      const tappa = (classe, titolo, testo) => el('li', { class: classe }, el('strong', { text: titolo }), testo);
+      metti(boxTraccia,
+        tappa('si', T.stato_emessa, ultima ? data(ultima.emessa_il) : ''),
+        tappa(aperta || chiusa ? 'si' : 'ora', T.tappa_mandata, aperta ? T.tappa_aperta(link.aperture, quando(link.ultima_apertura))
+          : !o.pipedrive_previsto ? T.tappa_prova : link && link.esiste ? T.tappa_mai_aperta : T.tappa_senza_link),
+        tappa(chiusa ? 'si' : aperta || oltre || o.da_scegliere ? 'ora' : '', T.esito, o.da_scegliere ? T.passo_scegli : chiusa ? (T['stato_' + o.stato] || o.stato) + (e && e.il ? ' · ' + data(e.il) : '')
+          : oltre ? T.tappa_scaduta(data(ultima.scade_il)) : ultima && ultima.scade_il ? T.tappa_attesa(data(ultima.scade_il)) : ''));
+    }
+
+    // ---- una cosa sola da fare adesso
+    function disegnaPasso() {
+      metti(boxPasso, modulo ? moduloEsito() : passo());
+    }
+    function passo() {
+      const st = statoPd(ultima), aperta = apertaDalCliente(link, ultima && ultima.emessa_il);
+      const titolo = t => el('h2', { text: t }), testo = (...t) => el('p', null, ...t), fila = (...b) => el('div', { class: 'fila' }, ...b);
+      // quello che è rimasto a metà viene prima di tutto
+      if (ultima && (!ultima.pdf || !ultima.word)) {
+        return [titolo(T.fai_documenti), testo(T.fai_documenti_testo),
+          fila(bottone(T.crea_documenti, 'primary', b => { b.disabled = true; rifaiDocumenti(o, ultima, mio).finally(() => { b.disabled = false; }); }))];
       }
-      const pd = await scriviPipedrive(o.id, 'esito', null, stPd, prog);
-      if (prog) prog.chiudi();
-      avviso(esitoMsg + pd.testo, esitoErr || pd.errore);
-      if (mio === giro) vistaOfferta(o.id);
-    });
-    return el('div', { class: 'card' },
-      el('h2', { text: T.esito }),
-      oltre ? el('p', { class: 'gia-fatte', text: T.oltre_scaduta(data(ultima.scade_il)) }) : null,
-      attuale,
-      el('h3', { class: 'sottotitolo', text: T.esito_nuovo }),
-      el('div', { class: 'modulo' }, campo(T.esito, sel), el('label', { class: 'campo largo' }, etNota, nota), campoFile),
-      el('div', { class: 'azioni-modulo' }, bSalva), msg,
-      el('p', { class: 'nota-campo', text: T.esito_spiega }));
+      if (daScrivere(st)) {
+        const err = st === 'errore' && ultima.pipedrive.errore ? T.pd_ultimo_errore(testoErrore({ codice: ultima.pipedrive.errore.codice })) : '';
+        return [titolo(T.fai_pipedrive), testo(T.fai_pipedrive_testo, err ? ' ' + err : ''),
+          fila(bottone(T.pd_aggiorna, 'primary', b => { b.disabled = true; aggiornaPipedrive(o, 'emissione', ultima.revisione, st, mio).finally(() => { b.disabled = false; }); }))];
+      }
+      // deal vinto con più offerte emesse: lo dice chi vende quale è stata accettata
+      if (o.da_scegliere) {
+        return [titolo(T.scegli_titolo), testo(T.scegli_testo + ' ', (o.altre_offerte || []).map((x, i) => [i ? ', ' : '', linkOfferta(x)]), '.'),
+          fila(bottone(T.scegli_si, 'primary', scegli), apriDeal(false))];
+      }
+      if (o.stato === 'emessa') {
+        const manda = !aperta && !oltre;
+        const vale = ultima && ultima.scade_il && !oltre ? T.vale_fino(data(ultima.scade_il)) : '';
+        return [
+          titolo(manda ? T.fai_manda : oltre ? T.scaduta_titolo(data(ultima.scade_il)) : T.aperta_titolo),
+          testo(!manda ? [aperta ? T.aperta_testo(link.aperture, dataOra(link.ultima_apertura)) : T.link_mai_aperto, vale].filter(Boolean).join(' ')
+            : !o.pipedrive_previsto ? T.fai_manda_prova : link && !link.esiste ? T.fai_manda_senza_link : T.fai_manda_testo((o.destinatario || {}).nome)),
+          testo(T.esito_dal_deal),
+          fila(apriDeal(true), bottone(manda ? T.nuova_revisione : T.chiede_modifiche, '', b => rivedi(o, mio, b)), collega(T.controlla_deal, b => controlla(b))),
+          el('p', { class: 'altri-esiti' }, T.per_errore + ' ', collega(T.annulla_offerta, () => apriModulo('annullata')))];
+      }
+      // offerta chiusa: che cosa dice il deal, e quello che può servire ancora
+      const dalDeal = !!e && e.origine === 'deal';
+      const chi = !e ? null : testo(!dalDeal ? T.esito_attuale(T['stato_' + e.stato] || e.stato, nomeCognome(e.da) || '—', dataOra(e.il))
+        : [o.stato === 'accettata' ? T.deal_won_il(data(e.il)) : o.stato === 'rifiutata' ? T.deal_lost_il(data(e.il)) : T.accettata_altra + ' ',
+          e.vinta ? [linkOfferta({ id: e.vinta, codice: e.vinta_codice }), '.'] : e.scelta_da ? ' ' + T.scelta_da(nomeCognome(e.scelta_da)) : null]);
+      const nota = e && e.nota ? el('p', { class: 'appr-nota', text: '«' + e.nota + '»' }) : null;
+      const pd = e && !dalDeal ? notaPipedrive(o, e, mio) : null, ricontrolla = collega(T.controlla_deal, b => controlla(b));
+      if (o.stato === 'accettata') {
+        const firmata = ultima && ultima.firmata, c = firmata && ultima.firmata_presente;
+        return [titolo(T.stato_accettata), chi, nota, pd,
+          testo(c ? T.firmata_si : firmata ? T.firmata_a_meta : T.firmata_no),
+          fila(c ? bottone(T.firmata_scarica, '', () => scaricaFile(ultima.firmata, nomeFirmata(o, ultima)))
+            : firmata ? bottone(T.firmata_carica, 'primary', () => mostraScheda('documenti')) : bottone(T.firmata_carica, 'primary', () => apriModulo('firmata')),
+            apriDeal(false), ricontrolla)];
+      }
+      if (o.stato === 'annullata') {
+        return [titolo(T.stato_annullata), chi, nota, pd, dalDeal ? testo(T.scegli_altra_testo) : null,
+          fila(dalDeal ? bottone(T.scegli_altra, '', scegli) : bottone(T.annulla_togli, '', b => togliAnnullamento(b)), apriDeal(false), dalDeal ? ricontrolla : null)];
+      }
+      return [titolo(T['stato_' + o.stato] || o.stato), chi, nota, pd, testo(T.riapri_testo), fila(apriDeal(true), ricontrolla)];
+    }
+
+    async function scegli(b) {
+      if (o.stato === 'annullata' && !await conferma(T.scegli_altra_titolo, T.scegli_altra_conferma(o.codice, o.esito.vinta_codice), T.scegli_altra, 'primary')) return;
+      b.disabled = true;
+      try { await rpc('offerta_scelta', { p_id: o.id }); avviso(T.scelta_ok(o.codice)); if (mio === giro) vistaOfferta(o.id); }
+      catch (err) { if (mio === giro) { b.disabled = false; avviso(testoErrore(err), true); } }
+    }
+    async function togliAnnullamento(b) {
+      if (!await conferma(T.annulla_togli_titolo, T.annulla_togli_testo, T.annulla_togli, 'primary')) return;
+      b.disabled = true;
+      await salvaEsito(o, mio, 'emessa', null, err => { b.disabled = false; avviso(testoErrore(err), true); });
+    }
+
+    // ---- annullare un'offerta emessa per errore, o caricare la copia firmata di una vinta
+    function moduloEsito() {
+      const indietro = () => { modulo = null; disegnaPasso(); };
+      const firmata = modulo === 'firmata';
+      const nota = el('textarea', { rows: 2, maxlength: 1000 });
+      const file = el('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png' });
+      const msg = el('p', { class: 'msg', role: 'status' });
+      const bSalva = el('button', { class: 'btn ' + (firmata ? 'primary' : 'neg'), type: 'button', text: firmata ? T.firmata_carica : T.annulla_offerta });
+      const seErrore = err => { bSalva.disabled = false; msg.className = 'msg err'; msg.textContent = testoErrore(err); };
+      bSalva.addEventListener('click', async () => {
+        const testo = pulito(nota.value) || null, f = file.files[0];
+        const manca = firmata ? (f ? controllaFile(f) : T.scegli_file) : testo ? null : T.err_motivo_mancante;
+        if (manca) { msg.className = 'msg err'; msg.textContent = manca; (firmata ? file : nota).focus(); return; }
+        msg.className = 'msg'; msg.textContent = '';
+        bSalva.disabled = true;
+        await (firmata ? salvaFirmata(o, mio, f, seErrore) : salvaEsito(o, mio, 'annullata', testo, seErrore));
+      });
+      return [
+        el('h2', { text: firmata ? T.firmata_carica : T.annulla_titolo }),
+        firmata ? null : el('p', { text: T.annulla_testo }),
+        el('div', { class: 'modulo' }, firmata ? campo(T.copia_firmata_sola, file, T.copia_aiuto, 'largo') : campo(T.esito_motivo, nota, null, 'largo')),
+        el('div', { class: 'azioni-modulo' }, bSalva, collega(T.lascia, indietro)), msg];
+    }
+
+    // ---- le tre schede
+    const linguette = el('div', { class: 'linguette', role: 'tablist' }), boxScheda = el('div');
+    let scheda = null;
+    function mostraScheda(s) {
+      scheda = s;
+      segnaSezione(o.id, s === 'contenuto' ? '' : s);
+      metti(linguette, SCHEDE.map(x => el('button', { type: 'button', role: 'tab', 'aria-selected': String(x === s), text: T['scheda_' + x],
+        onclick: () => { mostraScheda(x); const b = linguette.querySelector('[aria-selected="true"]'); if (b) b.focus(); } })));
+      metti(boxScheda, s === 'documenti' ? (ultima ? schedaDocumenti(o, mio) : null)
+        : s === 'link' ? schedaLink(o, mio, nuovo => { link = nuovo; disegnaTraccia(); if (!modulo) disegnaPasso(); }) || el('div', { class: 'card' }, el('p', { class: 'vuoto', text: T.link_non_previsto }))
+        : [schedaRighe(o), schedaProgettoLettura(o), schedaLettura(o), schedaDeal(o)]);
+    }
+
+    const codice = o.codice ? o.codice + (o.revisione > 1 ? ' rev. ' + o.revisione : '') : null;
+    metti($('app'),
+      el('div', { class: 'sezione-testa' },
+        el('div', null,
+          el('div', { class: 'intestazione-offerta' }, el('h1', { text: (o.cliente || {}).nome || o.titolo || T.senza_cliente }), etichettaStato(o.stato),
+            o.prova ? el('span', { class: 'chip info', text: T.prova }) : null),
+          el('p', { class: 'spiega', text: [o.titolo, codice, soldi((o.totali || {}).totale, o.valuta)].filter(Boolean).join(' · ') })),
+        el('div', { class: 'strumenti' },
+          ultima && ultima.pdf ? scaricaPdf() : bottone(T.anteprima, '', () => apriAnteprima(daSalvata(o))),
+          bottone(T.torna_elenco, '', () => vai('#/')),
+          io.puo_approvare ? bottone(T.elimina_offerta, 'neg', b => eliminaOfferta(o, b)) : null)),
+      boxTraccia, boxPasso, linguette, boxScheda,
+      el('p', { class: 'conta-righe', text: T.storia(dataOra(o.creata_il), nomeCognome(o.creata_da) || '—', dataOra(o.aggiornata_il)) }));
+    disegnaTraccia();
+    disegnaPasso();
+    mostraScheda(SCHEDE.includes(sezione) ? sezione : 'contenuto');
+    controlla();
+    suRitorno = () => controlla(null, true);
+  }
+
+  // A mano si annulla soltanto (o si toglie l'annullamento): Won e Lost arrivano dal deal. Poi si scrive la nota nel deal.
+  async function salvaEsito(o, mio, esito, nota, seErrore) {
+    let r;
+    try { r = await rpc('offerta_esito', { p_id: o.id, p_esito: esito, p_nota: nota, p_file: null }); }
+    catch (err) { if (mio === giro) seErrore(err); return; }
+    const stPd = statoPd(r && r.esito);
+    const prog = daScrivere(stPd) ? progresso(T.aggiorno_pipedrive) : null;
+    const pd = await scriviPipedrive(o.id, 'esito', null, stPd, prog);
+    if (prog) prog.chiudi();
+    avviso((esito === 'annullata' ? T.annullata_ok : T.annulla_tolta) + pd.testo, pd.errore);
+    if (mio === giro) vistaOfferta(o.id);
+  }
+
+  // La copia firmata: il database dice dove va, poi si carica.
+  async function salvaFirmata(o, mio, f, seErrore) {
+    let r;
+    try { r = await rpc('offerta_firmata', { p_id: o.id, p_file: estensione(f) }); }
+    catch (err) { if (mio === giro) seErrore(err); return; }
+    const prog = progresso(T.carico_file);
+    try { await caricaFile(r.carica, f, TIPI[estensione(f)]); prog.chiudi(); avviso(T.file_caricato); }
+    catch (err) { prog.chiudi(); avviso(T.firmata_ko(senzaPunto(testoErrore(err))), true); }
+    if (mio === giro) vistaOfferta(o.id);
+  }
+
+  // Solo la direzione. L'offerta sparisce da Quotes e il link del cliente si spegne; il campo «Proposal Link» del deal si
+  // svuota prima, se il link è di questa offerta soltanto. «prima» e «seNo» servono alla bozza, che si salva da sola.
+  async function eliminaOfferta(o, bottone, prima, seNo) {
+    if (!await conferma(T.canc_titolo, el('div', null,
+      el('p', null, el('strong', { text: [o.codice, (o.cliente || {}).nome || o.titolo, soldi((o.totali || {}).totale, o.valuta)].filter(Boolean).join(' · ') })),
+      el('p', { text: T.canc_testo }), el('p', { text: o.pipedrive_previsto ? T.canc_deal : T.canc_deal_prova })), T.elimina_offerta)) return;
+    bottone.disabled = true;
+    let campo = true;   // false: il campo del deal può contenere ancora un link
+    try {
+      if (prima) await prima();
+      if (o.pipedrive_previsto) {
+        const [link, stesse] = await Promise.all([rpc('offerta_link', { p_id: o.id }), rpc('offerte_elenco', { filtri: { deal_id: o.deal_id } })]);
+        if (link && link.esiste) {
+          if ((stesse || []).some(x => x.id !== o.id && x.link)) campo = false;
+          else try { await pipedrive({ azione: 'link_spegni', offerta_id: o.id }, 'crm-pipedrive-scrivi'); } catch (e) { campo = false; }
+        }
+      }
+      await rpc('offerta_cancella', { p_id: o.id });
+    } catch (e) {
+      bottone.disabled = false;
+      if (seNo) seNo();
+      avviso(testoErrore(e), true);
+      return;
+    }
+    lasciaBozza();
+    avviso(campo ? T.canc_ok : T.canc_ok_campo, !campo);
+    vai('#/');
   }
 
   // Riga sotto l'esito: la nota in Pipedrive è scritta, o da scrivere (con il bottone).
@@ -1988,6 +2597,7 @@
       const nuova = await rpc('offerta_rivedi', { p_id: o.id, p_modifiche: o.modifiche });
       if (mio !== giro) return;
       cacheOfferta = nuova;   // la bozza ha bisogno del listino: vistaOfferta lo carica se manca
+      segnaSezione(o.id, 'voci');   // chi apre una revisione di solito cambia voci e prezzi
       vistaOfferta(o.id);
     } catch (e) {
       if (mio !== giro) return;
@@ -1995,20 +2605,18 @@
       avviso(testoErrore(e), true);
     }
   }
-  async function ripristina(o, mio, bottone) {
-    if (!await conferma(T.ripristina_titolo, T.ripristina_testo(o.revisione), T.annulla_revisione)) return;
-    bottone.disabled = true;
+  // Restituisce true se è tornata la versione emessa; la conferma la chiede la bozza.
+  async function ripristina(o, mio) {
     try {
-      const nuova = await rpc('offerta_ripristina', { p_id: o.id, p_modifiche: o.modifiche });
-      if (mio !== giro) return;
-      inSospeso = () => false;
+      await rpc('offerta_ripristina', { p_id: o.id, p_modifiche: o.modifiche });
+      if (mio !== giro) return true;
+      lasciaBozza();
       avviso(T.ripristinata);
-      cacheOfferta = nuova;
-      vistaOfferta(o.id);
+      vistaOfferta(o.id);   // riletta: qui serve anche lo stato del deal
+      return true;
     } catch (e) {
-      if (mio !== giro) return;
-      bottone.disabled = false;
-      avviso(testoErrore(e), true);
+      if (mio === giro) avviso(testoErrore(e), true);
+      return false;
     }
   }
 
@@ -2045,7 +2653,8 @@
     return out;
   }
 
-  function apriAnteprima(c) {
+  // Il documento per la pagina: nel passo «Controlla ed emetti» e nella finestra dell'anteprima.
+  function documentoNodo(c) {
     const l = c.lingua === 'en' ? 'en' : 'it';
     const D = window.TESTI_DOC[l];
     const s = societa(c.societa_id) || { nome: nomeSocieta(c.societa_id), riga: {}, termini: [] };
@@ -2086,7 +2695,7 @@
     const firmaRighe = [el('div', { class: 'doc-linea' }), el('div', { class: 'doc-ll', text: D.nqd }),
       el('div', { class: 'doc-linea' }), el('div', { class: 'doc-ll', text: D.ft })];
 
-    const doc = el('article', { class: 'doc', lang: l },
+    return el('article', { class: 'doc', lang: l },
       c.stato === 'bozza' ? el('div', { class: 'doc-filigrana', text: T.anteprima.toUpperCase() + ' · ' + T.bozza.toUpperCase() }) : null,
       el('header', { class: 'doc-testa' },
         el('img', { src: M.logo === 'logo.jpg' ? 'logo-offerta.jpg' : 'doc/' + M.logo, alt: M.nome, width: 150, height: 56 }),
@@ -2159,14 +2768,16 @@
           el('div', { class: 'doc-firma largo' }, el('div', { class: 'doc-kick', text: D.apprKick }),
             el('p', { class: 'doc-piccolo', text: D.apprTxt(nomeCli || '[' + D.manca + ']') }), firmaRighe.map(n => n.cloneNode(true)))) : null),
       el('footer', { class: 'doc-piede', text: inLingua(s.riga, l) }));
+  }
 
+  function apriAnteprima(c) {
     const bChiudi = el('button', { class: 'btn', type: 'button', text: T.chiudi });
     const velo = el('div', { class: 'velo anteprima-velo', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'antTitolo' },
       el('div', { class: 'anteprima-pannello' },
         el('div', { class: 'anteprima-testa' },
           el('div', null, el('h2', { id: 'antTitolo', text: T.anteprima_titolo }), el('p', { class: 'spiega', text: T.anteprima_nota })),
           bChiudi),
-        doc));
+        documentoNodo(c)));
     const prima = document.activeElement;
     const tasto = e => { if (e.key === 'Escape') chiudi(); };
     function chiudi() {

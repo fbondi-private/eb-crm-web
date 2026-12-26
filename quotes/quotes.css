@@ -24,14 +24,10 @@ td .titolo{display:block; font-size:12.5px; color:var(--muted)}
 .conta-righe{color:var(--muted); font-size:12.5px; margin:8px 2px 0}
 
 /* nuova offerta */
-.passo{display:flex; align-items:baseline; gap:10px; margin:0 0 10px}
-.passo .numero{display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:50%;
-  background:var(--accent-soft); color:var(--accent-ink); font-weight:650; font-size:13px; flex:none}
 .ricerca{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
 .ricerca input{flex:1 1 280px; font:inherit; font-size:14px; color:var(--ink); background:var(--surface);
   border:1px solid var(--line); border-radius:7px; padding:8px 10px}
 .risultati{margin-top:12px}
-.risultati tr.scelto td{background:var(--accent-soft)}
 
 /* dati in sola lettura: etichetta e valore */
 .dati{display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px 18px; margin:0}
@@ -49,7 +45,6 @@ td .titolo{display:block; font-size:12.5px; color:var(--muted)}
 /* scheda dell'offerta */
 .intestazione-offerta{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
 .intestazione-offerta h1{font-variant-numeric:tabular-nums}
-.da-fare{border:1px dashed var(--line); border-radius:10px; padding:12px 14px; color:var(--muted); font-size:13.5px}
 .totali{margin-left:auto; max-width:320px}
 .totali td{padding:4px 0; border:0}
 .totali tr.totale td{font-weight:650; border-top:1px solid var(--line); padding-top:8px}
@@ -66,9 +61,8 @@ td .titolo{display:block; font-size:12.5px; color:var(--muted)}
 .modulo{align-items:start}
 
 /* ---------------------------------------------------------------- voci di costo della bozza */
-table.righe{min-width:860px}
-.righe td{padding:8px 6px}
-.righe td.articolo{min-width:260px}
+.righe td{padding:9px 6px; vertical-align:middle}
+.righe th{padding:8px 6px}
 .righe input[type=text]{font:inherit; font-size:13.5px; color:var(--ink); background:var(--surface);
   border:1px solid var(--line); border-radius:6px; padding:5px 7px}
 .righe input.num{text-align:right; font-variant-numeric:tabular-nums}
@@ -76,8 +70,7 @@ table.righe{min-width:860px}
 .righe input.medio{width:110px}
 .righe input.nome-riga{width:100%; font-weight:600}
 .righe input.nota-riga{width:100%; margin-top:6px; font-size:12.5px; color:var(--ink-2)}
-.righe input.errato, .sconto-totale input.errato{border-color:var(--neg); background:var(--neg-soft)}
-.righe td.azioni .btn{margin-left:2px}
+.righe input.errato, .campo input.errato, .campo textarea.errato{border-color:var(--neg); background:var(--neg-soft)}
 .righe .sotto .chip{margin:2px 0 0 6px}
 /* voci modificate (crm_09): il pannello «✎», il listino accanto, la descrizione */
 .righe tr.aperta td{background:var(--accent-soft); border-bottom-color:transparent}
@@ -99,7 +92,6 @@ table.righe{min-width:860px}
 .desc-voce.chiusa{max-height:4.3em; overflow:hidden;
   -webkit-mask-image:linear-gradient(#000 55%, transparent); mask-image:linear-gradient(#000 55%, transparent)}
 .btn.link.piccolo{font-size:12px; padding:0}
-.filtro-spunta{display:inline-flex; margin-left:4px}
 .nome-articolo{font-weight:600}
 .centro, td.centro, th.centro{text-align:center}
 td.netto{white-space:nowrap; font-weight:600}
@@ -116,19 +108,10 @@ td.fuori, td.netto.fuori{color:var(--muted); font-weight:500}
 .listino-lista .prezzo{font-size:13px; color:var(--ink-2); white-space:nowrap; font-variant-numeric:tabular-nums}
 
 .piede-righe{display:flex; gap:24px; justify-content:space-between; align-items:flex-start; flex-wrap:wrap}
-.sconto-totale{max-width:230px}
-.sconto-totale input{text-align:right}
 .totali-box{margin-left:auto; min-width:300px}
 .totali-box .totali{margin-left:0; max-width:none; width:100%}
 .totali tr.sconto td{color:var(--pos)}
 .segnali{text-align:right}
-
-/* barra di salvataggio, sempre visibile in fondo */
-.barra-salva{position:sticky; bottom:0; z-index:5; display:flex; gap:10px; align-items:center; flex-wrap:wrap;
-  background:var(--surface); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow);
-  padding:10px 14px; margin-top:14px}
-.barra-salva .msg{margin:0; flex:1 1 220px}
-.non-salvate{color:var(--warn); font-size:13px; font-weight:600}
 
 /* testi del progetto in sola lettura */
 .testo-lungo{white-space:pre-line; margin:0 0 8px; font-size:14px}
@@ -214,7 +197,6 @@ body.fermo{overflow:hidden}
 .aiuto .chip, .segnali .chip{white-space:normal; max-width:100%; border-radius:8px}
 
 /* fase B: emissione, approvazione, esito, documenti */
-.per-emettere{flex-basis:100%; font-size:12.5px; color:var(--muted)}
 .appr-riga{border-left:3px solid var(--line); padding:6px 0 6px 12px; margin:0 0 12px}
 .appr-riga p{margin:0; font-size:13.5px; color:var(--ink-2)}
 .appr-riga.ok{border-color:var(--pos)}
@@ -232,7 +214,7 @@ table.documenti td .btn.link{padding:0}
 @media (prefers-reduced-motion: reduce){.rotella{animation-duration:3s}}
 
 /* crm_12: «Scrivi con l'AI» nella sezione «Il progetto», e i «[da completare: …]» colorati */
-.ai-pannello{margin:0 0 16px}
+.ai-pannello{margin:12px 0 16px}
 .ai-box{margin-top:10px; background:var(--accent-soft); border:1px solid var(--line); border-radius:10px; padding:14px}
 .ai-box textarea{width:100%}
 .ai-box .spunta{display:flex; align-items:center; gap:6px; font-size:14px; margin:8px 0 2px}
@@ -248,3 +230,166 @@ ul.ai-testo{padding-left:20px; white-space:normal}
 .ai-nota{background:var(--warn-soft); color:var(--warn); border-radius:8px; padding:8px 10px; font-size:13.5px; margin:8px 0}
 .ai-proposta.da-completare{border-color:var(--warn)}
 input.da-completare, textarea.da-completare{border-color:var(--warn); background:var(--warn-soft)}
+
+/* ---------------------------------------------------------------- percorso A (crm_18) */
+.solo-lettori{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+a.btn{text-decoration:none}
+
+/* elenco: linguette con i conti, prossimo passo */
+.linguette{display:flex; gap:4px; flex-wrap:wrap; margin:0 0 12px}
+.linguette button{font:inherit; font-size:14px; border:0; background:none; color:var(--muted); padding:8px 12px; border-radius:8px; cursor:pointer}
+.linguette button:hover{background:var(--surface)}
+.linguette button[aria-selected="true"]{background:var(--accent-soft); color:var(--accent-ink); font-weight:600}
+.linguette .n{font-variant-numeric:tabular-nums}
+.linguette .da-sistemare{display:inline-block; width:8px; height:8px; margin-left:6px; border-radius:50%; background:var(--warn); vertical-align:middle}
+.linguette.fonti button:hover:not([aria-selected="true"]){background:var(--surface-2)}
+.linguette.fonti{margin:12px 0 8px}
+.elenco td{vertical-align:middle; padding:12px 10px}
+.nome-off{display:block; font-weight:600; color:var(--ink); font-size:14.5px; text-decoration:none}
+a.nome-off:hover{text-decoration:underline}
+.prossimo{font-weight:600; color:var(--accent-ink)}
+.prossimo.warn{color:var(--warn)}
+.prossimo.spento{color:var(--muted); font-weight:400}
+.risultati h2{margin:18px 0 6px}
+.spunta-prova{margin:12px 0 0}
+.altri-deal{margin:12px 0 0; text-align:center}
+
+/* bozza: i passi in alto, il riquadro con totale e mancanze a destra */
+.passi{display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; margin:0 0 16px; padding:0; list-style:none; scroll-margin-top:66px}
+.passi button{font:inherit; width:100%; height:100%; text-align:left; background:var(--surface); border:1px solid var(--line);
+  border-radius:10px; padding:10px 12px; cursor:pointer; display:flex; gap:10px; align-items:flex-start; color:var(--ink)}
+.passi button:hover{border-color:var(--faint)}
+.passi button[aria-current="step"]{border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent)}
+.passi button > span:last-child{min-width:0}
+.passi .num{flex:none; width:24px; height:24px; border-radius:50%; background:var(--line-soft); color:var(--ink-2); font-weight:650;
+  font-size:13px; display:inline-flex; align-items:center; justify-content:center}
+.passi .fatto .num{background:var(--pos-soft); color:var(--pos)}
+.passi .manca .num{background:var(--warn-soft); color:var(--warn)}
+.passi strong{display:block; font-size:14px}
+.passi small{display:block; color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.passi .manca small{color:var(--warn)}
+.due{display:grid; grid-template-columns:minmax(0,1fr) 280px; gap:16px; align-items:start}
+.principale{min-width:0}
+.lato{position:sticky; top:66px}
+.lato .et{font-size:12.5px; color:var(--muted)}
+.lato .tot{font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.01em; overflow-wrap:anywhere}
+.lato dl{margin:10px 0 0; font-size:13px}
+.lato dl:empty, .segnali-lato:empty{display:none}
+.lato dl div{display:flex; justify-content:space-between; gap:10px; padding:2px 0; color:var(--ink-2); font-variant-numeric:tabular-nums}
+.lato dl div.sconto{color:var(--pos)}
+.lato dt, .lato dd{margin:0}
+.lato dd{white-space:nowrap}
+.segnali-lato .chip{white-space:normal; border-radius:8px}
+.segnali-lato .nota-campo{margin:8px 0 0}
+.manca-box{background:var(--warn-soft); color:var(--warn); border-radius:9px; padding:9px 12px; margin:14px 0 0; font-size:13px}
+.manca-box.ok{background:var(--pos-soft); color:var(--pos)}
+.manca-box button{font:inherit; font-weight:600; border:0; background:none; color:inherit; text-decoration:underline; cursor:pointer;
+  padding:3px 0; text-align:left; display:block}
+.lato .colonna{display:grid; gap:8px; margin-top:14px}
+.pie{display:flex; justify-content:space-between; gap:10px; margin:4px 0 14px}
+.pie .primary{margin-left:auto}
+.salvato{font-size:13px; color:var(--muted); align-self:center; max-width:420px}
+.salvato.warn{color:var(--warn); font-weight:600}
+.salvato.err{color:var(--neg); font-weight:600}
+.fila{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+.gia-fatte p{margin:0 0 8px}
+
+/* passo 1 */
+.riassunto{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:14px 20px; margin:12px 0 0}
+.riassunto dt{font-size:12.5px; color:var(--muted)}
+.riassunto dd{margin:2px 0 4px; font-size:14px; overflow-wrap:anywhere}
+.riassunto .btn.link{padding:0}
+.blocco-aperto{background:var(--surface-2); border:1px solid var(--line-soft); border-radius:10px; padding:12px 14px; margin-top:14px}
+.modulo[hidden], .campo[hidden]{display:none}
+.campi-titolo{margin-top:18px}
+.nel-deal, .precedenti{margin-top:16px; font-size:14px}
+.nel-deal summary, .precedenti summary{cursor:pointer; color:var(--ink-2); font-weight:600; margin-bottom:10px}
+
+/* passo 2 */
+.icona{font:inherit; font-size:18px; line-height:1; border:1px solid transparent; background:none; border-radius:7px; width:32px; height:32px;
+  cursor:pointer; color:var(--ink-2)}
+.icona:hover, .icona[aria-expanded="true"]{border-color:var(--line); background:var(--surface); color:var(--ink)}
+.righe td.azioni{text-align:right; width:40px}
+.menu{position:absolute; z-index:40; background:var(--surface); border:1px solid var(--line); border-radius:10px; box-shadow:var(--shadow);
+  padding:5px; min-width:230px; max-width:calc(100vw - 16px); text-align:left}
+.menu button{font:inherit; font-size:13.5px; display:block; width:100%; border:0; background:none; text-align:left; padding:8px 10px;
+  border-radius:6px; cursor:pointer; color:var(--ink)}
+.menu button:hover, .menu button:focus-visible{background:var(--accent-soft); outline:none}
+.menu button.neg{color:var(--neg)}
+.tolta{font-size:13.5px; color:var(--ink-2); margin:10px 0 0}
+.righe input.da-completare{border-color:var(--warn); background:var(--warn-soft)}
+.azioni-pm{display:flex; gap:12px; justify-content:flex-end}
+.azioni-pm .btn.link{padding:2px 0; font-size:12.5px}
+.listino-lista .prezzo{text-align:right}
+.listino-lista li.in-rinomina{display:block; background:var(--accent-soft); padding:12px}
+.rinomina{display:grid; gap:8px}
+.rinomina .campo input{width:100%; box-sizing:border-box}
+.rinomina .aiuto{font-size:12.5px; color:var(--muted)}
+.aiuto.errore{color:var(--neg); font-weight:600}
+.pannello-voce .nota-campo{margin:10px 0 0}
+
+/* passo 3 e 4 */
+.apri{display:flex; gap:16px; flex-wrap:wrap; margin-top:12px}
+.apri:empty{display:none}
+.controlli{list-style:none; margin:0; padding:0}
+.controlli li{display:flex; gap:10px; align-items:center; padding:9px 0; border-bottom:1px solid var(--line-soft); font-size:14px}
+.controlli li:last-child{border:0}
+.controlli li span:nth-child(2){flex:1}
+.segno{flex:none; width:22px; height:22px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:13px;
+  font-weight:700; background:var(--pos-soft); color:var(--pos)}
+.segno.no{background:var(--warn-soft); color:var(--warn)}
+.segno.info{background:var(--line-soft); color:var(--muted)}
+.aiuto-emetti{font-size:13px; color:var(--muted)}
+.anteprima-pagina .doc{border:1px solid var(--line); box-shadow:none; margin-top:10px}
+
+/* offerta emessa */
+.traccia{display:flex; margin:0 0 16px; padding:0; list-style:none; font-size:13.5px}
+.traccia li{flex:1; padding:10px 12px 0 0; border-top:3px solid var(--line); color:var(--muted)}
+.traccia li.si{border-color:var(--pos); color:var(--ink)}
+.traccia li.ora{border-color:var(--accent); color:var(--ink)}
+.traccia strong{display:block}
+.passo-dopo{border-color:var(--accent)}
+.passo-dopo h2{font-size:20px; margin:0 0 4px}
+.passo-dopo > p{margin:0 0 14px; color:var(--ink-2); max-width:66ch}
+.passo-dopo > p.appr-nota{font-style:italic; white-space:pre-wrap; color:var(--muted)}
+.passo-dopo > p.nota-campo{margin:10px 0 0; color:var(--faint)}
+.passo-dopo > p.altri-esiti{margin:12px 0 0; font-size:13.5px; display:flex; gap:12px; flex-wrap:wrap; align-items:baseline}
+.altri-esiti .btn.link{padding:0}
+
+@media (max-width:900px){
+  .due{grid-template-columns:minmax(0,1fr); gap:0}
+  .lato{position:static; order:-1}
+  .riassunto{grid-template-columns:minmax(0,1fr)}
+  .passi{grid-template-columns:repeat(2, minmax(0,1fr))}
+}
+@media (max-width:820px){.elenco .via{display:none}}
+@media (max-width:560px){
+  /* sul telefono ogni voce è un riquadro: nome sopra, i numeri sotto con la loro etichetta */
+  .voci thead{display:none}
+  .voci, .voci tbody{display:block}
+  .voci tr{display:grid; grid-template-columns:auto minmax(0,1fr) auto 34px; gap:8px 12px; align-items:start; padding:10px 0; border-bottom:1px solid var(--line-soft)}
+  .voci tr.modifica-voce{display:block}
+  .righe.voci td{padding:0; border:0}
+  .righe.voci tr.modifica-voce td{display:block; padding:4px 0}
+  .voci td.num{text-align:left}
+  .voci td.num[data-et]::before{content:attr(data-et); display:block; font-size:12px; font-weight:400; color:var(--muted)}
+  .voci td.articolo{grid-column:1 / 4}
+  .voci td.num input{max-width:100%; box-sizing:border-box}
+  .righe.voci td.azioni{grid-column:4; grid-row:1; align-self:start; text-align:right}
+  .voci td.netto{grid-column:1 / -1; display:flex; gap:8px; align-items:baseline}
+  /* elenco: cliente e totale sopra, prossimo passo e stato sotto */
+  .elenco thead{display:none}
+  .elenco, .elenco tbody{display:block}
+  .elenco tr{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 12px; padding:12px 0; border-bottom:1px solid var(--line-soft)}
+  .elenco tr:last-child{border-bottom:0}
+  .traccia{flex-direction:column; gap:10px}
+  .traccia li{border-top:0; border-left:3px solid var(--line); padding:0 0 0 10px}
+  .elenco td{padding:0; border:0}
+  .elenco td:nth-child(1){grid-area:1 / 1}
+  .elenco td:last-child{grid-area:1 / 2}
+  .elenco td:nth-child(3){grid-area:2 / 1}
+  .elenco td:nth-child(2){grid-area:2 / 2; text-align:right}
+  .listino-lista li{grid-template-columns:auto 1fr}
+  .listino-lista .prezzo{grid-column:2; text-align:left}
+  .azioni-pm{justify-content:flex-start}
+}
