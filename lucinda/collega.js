@@ -60,8 +60,9 @@
     const d = [['Evento', V.evento ? V.evento.la + (V.evento.g ? ', ' + giorno(V.evento.g) : '') : ''], ['Come rivolgersi', V.tono === 'tu' ? 'preferisce il tu' : 'con il lei'], ['Durata', V.durata + ' minuti'], ['Telefono', V.telefono || ''], ['Perché a te', V.mia ? V.perche : '']].filter(x => x[1]);
     box.replaceChildren(...[V.prova ? el('p', { class: 'prova-n', text: 'Prova interna' }) : null, avviso ? el('p', { class: 'errore', role: 'alert', text: avviso }) : null,
       el('div', {}, el('h1', { text: V.cliente + (V.azienda ? ' · ' + V.azienda : '') }), el('div', { class: 'riga' }, V.etichetta ? el('span', { class: 'pill acc', text: V.etichetta }) : null, V.email ? el('a', { href: 'mailto:' + V.email, text: V.email }) : null, el('a', { href: 'https://' + C.PIPEDRIVE_ACCOUNT + '.pipedrive.com/deal/' + V.deal_id, target: '_blank', rel: 'noopener noreferrer', text: 'Deal in Pipedrive' }))),
-      el('p', { text: V.riassunto }), V.motivo ? el('blockquote', { text: '«' + V.motivo + '»' }) : null, el('dl', { class: 'dati' }, d.map(([a, z]) => el('div', {}, el('dt', { text: a }), el('dd', { text: z })))),
-      V.traccia.length ? el('div', {}, el('h2', { text: 'Traccia della call' }), el('ol', {}, V.traccia.map(t => el('li', { text: t })))) : null, el('div', { class: 'c0' }, stato())].filter(Boolean));
+      el('p', { text: V.riassunto }), V.nota.testo ? el('p', { text: V.nota.testo }) : null, V.nota.punti.length ? el('div', {}, el('h2', { text: 'Nella call' }), el('ul', { class: 'tre' }, V.nota.punti.map(t => el('li', { text: t })))) : null,
+      V.parole.length ? el('blockquote', {}, el('span', { class: 'nota', text: 'Con le sue parole' }), V.parole.map(t => el('div', { text: t }))) : null, el('dl', { class: 'dati' }, d.map(([a, z]) => el('div', {}, el('dt', { text: a }), el('dd', { text: z })))),
+      el('div', { class: 'c0' }, stato())].filter(Boolean));
   }
   if (!/^[A-Za-z0-9_-]{43}$/.test(CODICE)) fermo('non_trovato'); else manda({ op: 'apri' });
 })();
